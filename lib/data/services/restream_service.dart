@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/api_constants.dart';
 import '../../domain/entities/sermon.dart';
@@ -77,13 +79,17 @@ class RestreamService {
 
   Future<RestreamFetchResult> fetchActiveRestreamResult() async {
     try {
-      final res = await _api
-          .get(ApiConstants.audioRestreamActive)
+      final resp = await http
+          .get(
+            Uri.parse('${ApiConstants.baseUrl}${ApiConstants.audioRestreamActive}'),
+            headers: const {'Accept': 'application/json'},
+          )
           .timeout(const Duration(seconds: 12));
-      if (res.isSuccess) {
-        if (res.data['is_live'] == true && res.data['sermon'] != null) {
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (data['is_live'] == true && data['sermon'] != null) {
           return RestreamFetchResult(
-            info: AudioRestreamInfo.fromJson(res.data),
+            info: AudioRestreamInfo.fromJson(data),
             requestSucceeded: true,
           );
         }
@@ -103,11 +109,18 @@ class RestreamService {
   Future<int?> sendHeartbeat(int restreamId) async {
     try {
       final clientId = await _getClientId();
-      final res = await _api
+      var res = await _api
           .post(ApiConstants.audioRestreamHeartbeat(restreamId), {
             'client_id': clientId,
           })
           .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 401) {
+        res = await _api
+            .postPublic(ApiConstants.audioRestreamHeartbeat(restreamId), {
+              'client_id': clientId,
+            })
+            .timeout(const Duration(seconds: 8));
+      }
       if (res.isSuccess) {
         return (res.data['listener_count'] as num?)?.toInt();
       }
