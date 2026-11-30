@@ -3867,7 +3867,11 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
                   },
                 ),
               ),
-            if (!_hasText && !_isRecording && _mentionQuery == null)
+            if (!_hasText &&
+                !_isRecording &&
+                _mentionQuery == null &&
+                _replyingTo == null &&
+                MediaQuery.of(context).viewInsets.bottom == 0)
               SizedBox(
                 height: 40,
                 child: ListView.separated(
