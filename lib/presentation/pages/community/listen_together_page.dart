@@ -1,16 +1,47 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/listen_together_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../main.dart';
 
-class ListenTogetherPage extends ConsumerWidget {
+class _FloatingReaction {
+  final int id;
+  final String emoji;
+  final double leftFraction;
+  _FloatingReaction({required this.id, required this.emoji, required this.leftFraction});
+}
+
+class ListenTogetherPage extends ConsumerStatefulWidget {
   final int roomId;
 
   const ListenTogetherPage({
     super.key,
     required this.roomId,
   });
+
+  @override
+  ConsumerState<ListenTogetherPage> createState() => _ListenTogetherPageState();
+}
+
+class _ListenTogetherPageState extends ConsumerState<ListenTogetherPage> {
+  final List<_FloatingReaction> _reactions = [];
+  int _reactionSeq = 0;
+
+  void _spawnReaction(String emoji) {
+    HapticFeedback.lightImpact();
+    final id = ++_reactionSeq;
+    final left = 0.25 + Random().nextDouble() * 0.5;
+    setState(() {
+      _reactions.add(_FloatingReaction(id: id, emoji: emoji, leftFraction: left));
+    });
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted) {
+        setState(() => _reactions.removeWhere((r) => r.id == id));
+      }
+    });
+  }
 
   String _formatDuration(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -22,7 +53,7 @@ class ListenTogetherPage extends ConsumerWidget {
     return '$m:$s';
   }
 
-  void _confirmEndSession(BuildContext context, WidgetRef ref) {
+  void _confirmEndSession(BuildContext context) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -51,7 +82,7 @@ class ListenTogetherPage extends ConsumerWidget {
     );
   }
 
-  void _confirmLeaveSession(BuildContext context, WidgetRef ref) {
+  void _confirmLeaveSession(BuildContext context) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -76,7 +107,7 @@ class ListenTogetherPage extends ConsumerWidget {
                   : 'A member';
               await ref.read(listenTogetherProvider.notifier).leaveSession();
               await ref.read(communityChangeNotifierProvider).sendMessage(
-                roomId,
+                widget.roomId,
                 '🎧 $memberName left listening',
               );
               if (context.mounted) {
@@ -91,7 +122,7 @@ class ListenTogetherPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(listenTogetherProvider);
     final session = state.session;
 
@@ -295,15 +326,85 @@ class ListenTogetherPage extends ConsumerWidget {
                         ),
                       ],
 
-                      const SizedBox(height: 36),
+                      const SizedBox(height: 20),
+
+                      // Live fellowship reactions
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (final item in const [
+                            ('🙏 Amen', '🙏'),
+                            ('❤️', '❤️'),
+                            ('🔥', '🔥'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              child: InkWell(
+                                onTap: () => _spawnReaction(item.$2),
+                                borderRadius: BorderRadius.circular(22),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryGold.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(22),
+                                    border: Border.all(
+                                      color: AppColors.primaryGold.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    item.$1,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+
+                      if (_reactions.isNotEmpty)
+                        SizedBox(
+                          height: 44,
+                          child: Stack(
+                            children: _reactions.map((r) {
+                              return Align(
+                                alignment: Alignment(r.leftFraction * 2 - 1, 0),
+                                child: TweenAnimationBuilder<double>(
+                                  key: ValueKey(r.id),
+                                  tween: Tween(begin: 0.0, end: 1.0),
+                                  duration: const Duration(milliseconds: 1200),
+                                  builder: (_, t, child) => Opacity(
+                                    opacity: (1.0 - t).clamp(0.0, 1.0),
+                                    child: Transform.translate(
+                                      offset: Offset(0, -28 * t),
+                                      child: child,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    r.emoji,
+                                    style: const TextStyle(fontSize: 26),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        )
+                      else
+                        const SizedBox(height: 16),
 
                       // Leave / End button
                       TextButton.icon(
                         onPressed: () {
                           if (isHost) {
-                            _confirmEndSession(context, ref);
+                            _confirmEndSession(context);
                           } else {
-                            _confirmLeaveSession(context, ref);
+                            _confirmLeaveSession(context);
                           }
                         },
                         icon: const Icon(Icons.exit_to_app_rounded, color: Colors.redAccent, size: 18),

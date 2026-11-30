@@ -84,6 +84,9 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
   Offset _miniPlayerOffset = const Offset(12, 8);
   bool _miniPlayerMinimized = false;
 
+  // @Mention autocomplete query (non-null when typing @name)
+  String? _mentionQuery;
+
   @override
   void initState() {
     super.initState();
@@ -97,8 +100,10 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       }
     });
     _textController.addListener(() {
-      final has = _textController.text.trim().isNotEmpty;
+      final raw = _textController.text;
+      final has = raw.trim().isNotEmpty;
       if (has != _hasText && mounted) setState(() => _hasText = has);
+      _updateMentionQuery(raw);
       _onTypingChanged(has);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -937,6 +942,63 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       }
     });
     return player;
+  }
+
+  void _updateMentionQuery(String text) {
+    final match = RegExp(r'(?:^|\s)@([^\s@]*)$').firstMatch(text);
+    final nextQuery = match?.group(1);
+    if (nextQuery != _mentionQuery && mounted) {
+      setState(() => _mentionQuery = nextQuery);
+    }
+  }
+
+  void _insertMention(String memberName) {
+    final text = _textController.text;
+    final match = RegExp(r'(?:^|\s)@([^\s@]*)$').firstMatch(text);
+    if (match == null) return;
+    final atIndex = text.lastIndexOf('@');
+    if (atIndex < 0) return;
+    final updated = '${text.substring(0, atIndex)}@$memberName ';
+    _textController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: updated.length),
+    );
+    setState(() => _mentionQuery = null);
+  }
+
+  Widget _buildStyledMessageText(ChatMessage msg, bool isMe, bool isDark) {
+    final baseStyle = TextStyle(
+      fontSize: 16,
+      height: 1.38,
+      color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
+      fontStyle: msg.isDeleted ? FontStyle.italic : FontStyle.normal,
+    );
+    if (msg.isDeleted || !msg.text.contains('@')) {
+      return Text(msg.text, style: baseStyle);
+    }
+    final mentionRegex = RegExp(r'(@[A-Za-z0-9_.\-]+(?:\s[A-Za-z0-9_.\-]+)?)');
+    final spans = <TextSpan>[];
+    int lastEnd = 0;
+    for (final m in mentionRegex.allMatches(msg.text)) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(text: msg.text.substring(lastEnd, m.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: m.group(0),
+          style: baseStyle.copyWith(
+            fontWeight: FontWeight.w800,
+            color: isMe ? Colors.white : AppColors.primaryGold,
+            decoration: isMe ? TextDecoration.underline : TextDecoration.none,
+          ),
+        ),
+      );
+      lastEnd = m.end;
+    }
+    if (lastEnd < msg.text.length) {
+      spans.add(TextSpan(text: msg.text.substring(lastEnd)));
+    }
+    return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
   @override
@@ -2673,17 +2735,7 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
                             ? _buildResourceCard(isDark, msg, isMe)
                             : msg.hasFile
                                 ? _buildFileCard(isDark, msg, isMe)
-                                : Text(
-                                    msg.text,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      height: 1.38,
-                                      color: isMe
-                                          ? Colors.white
-                                          : (isDark ? Colors.white : Colors.black87),
-                                      fontStyle: msg.isDeleted ? FontStyle.italic : FontStyle.normal,
-                                    ),
-                                  ),
+                                : _buildStyledMessageText(msg, isMe, isDark),
                       ],
                     ),
                   ),
@@ -3733,6 +3785,23 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
   }
 
   Widget _buildInputBar(bool isDark) {
+    final p = ref.watch(communityChangeNotifierProvider);
+    final mentionMatches = _mentionQuery == null
+        ? const <OnlineMember>[]
+        : p.allMembers
+            .where((m) =>
+                _mentionQuery!.isEmpty ||
+                m.name.toLowerCase().contains(_mentionQuery!.toLowerCase()))
+            .take(5)
+            .toList();
+
+    const quickPrompts = <({String label, String text, bool autoSend})>[
+      (label: '🙏 Amen!', text: '🙏 Amen!', autoSend: true),
+      (label: '🔥 Blessed!', text: '🔥 Truly blessed by this!', autoSend: true),
+      (label: '🙏 Praying with you', text: '🙏 Praying with you!', autoSend: true),
+      (label: '📖 Takeaway', text: '📖 Key takeaway: ', autoSend: false),
+    ];
+
     return Container(
       decoration: BoxDecoration(
         color: isDark ? AppColors.cardDark : Colors.white,
@@ -3749,8 +3818,102 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (mentionMatches.isNotEmpty && !_isRecording)
+              Container(
+                constraints: const BoxConstraints(maxHeight: 170),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E1A14) : const Color(0xFFFDFBF7),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: AppColors.primaryGold.withValues(alpha: 0.2),
+                    ),
+                  ),
+                ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: mentionMatches.length,
+                  itemBuilder: (_, idx) {
+                    final m = mentionMatches[idx];
+                    return ListTile(
+                      dense: true,
+                      leading: CircleAvatar(
+                        radius: 14,
+                        backgroundColor: AppColors.primaryGold.withValues(alpha: 0.2),
+                        child: Text(
+                          m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
+                          style: const TextStyle(
+                            color: AppColors.primaryGold,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        m.name,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      trailing: m.isOnline
+                          ? const Icon(Icons.circle, size: 8, color: Color(0xFF22C55E))
+                          : null,
+                      onTap: () => _insertMention(m.name),
+                    );
+                  },
+                ),
+              ),
+            if (!_hasText && !_isRecording && _mentionQuery == null)
+              SizedBox(
+                height: 40,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  itemCount: quickPrompts.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final item = quickPrompts[idx];
+                    return GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        if (item.autoSend) {
+                          _textController.text = item.text;
+                          _sendMessage();
+                        } else {
+                          _textController.text = item.text;
+                          _textController.selection = TextSelection.collapsed(
+                            offset: item.text.length,
+                          );
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryGold.withValues(alpha: isDark ? 0.14 : 0.10),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: AppColors.primaryGold.withValues(alpha: 0.32),
+                          ),
+                        ),
+                        child: Text(
+                          item.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? AppColors.primaryGold : const Color(0xFF7A5610),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: _isRecording
               ? Row(
                   children: [
@@ -3882,6 +4045,8 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
                     ),
                   ],
                 ),
+        ),
+          ],
         ),
       ),
     );
