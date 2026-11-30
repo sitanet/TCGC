@@ -2792,6 +2792,7 @@ Listen now: $shareUrl''';
 
     bool isCutting = false;
     bool isPreviewing = false;
+    String? clipError;
 
     String fmtSec(int sec) {
       final h = sec ~/ 3600;
@@ -3031,6 +3032,26 @@ Listen now: $shareUrl''';
                     }).toList(),
                   ),
                   const SizedBox(height: 18),
+                  if (clipError != null) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        clipError!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
                   Row(
                     children: [
                       Expanded(
@@ -3068,10 +3089,13 @@ Listen now: $shareUrl''';
                           onPressed: isCutting
                               ? null
                               : () async {
-                                  setSheetState(() => isCutting = true);
+                                  setSheetState(() {
+                                    isCutting = true;
+                                    clipError = null;
+                                  });
                                   final startDur = Duration(seconds: startSec.round());
                                   final endDur = Duration(seconds: endSec.round());
-                                  final clipFile = await AudioClipService().createClip(
+                                  final result = await AudioClipService().createClip(
                                     sermon: sermon,
                                     start: startDur,
                                     end: endDur,
@@ -3079,15 +3103,12 @@ Listen now: $shareUrl''';
                                   );
                                   if (!ctx.mounted) return;
                                   setSheetState(() => isCutting = false);
+                                  final clipFile = result.file;
                                   if (clipFile == null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Could not cut this audio clip. Please check your connection and try again.',
-                                        ),
-                                        behavior: SnackBarBehavior.floating,
-                                      ),
-                                    );
+                                    setSheetState(() {
+                                      clipError = result.error ??
+                                          'Could not cut this audio clip. Please try again.';
+                                    });
                                     return;
                                   }
                                   Navigator.pop(ctx);

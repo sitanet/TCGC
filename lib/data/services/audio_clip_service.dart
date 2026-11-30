@@ -7,12 +7,18 @@ import '../../core/constants/api_constants.dart';
 import '../../domain/entities/sermon.dart';
 import 'download_service.dart';
 
+class AudioClipResult {
+  final File? file;
+  final String? error;
+  const AudioClipResult({this.file, this.error});
+}
+
 class AudioClipService {
   static final AudioClipService _instance = AudioClipService._internal();
   factory AudioClipService() => _instance;
   AudioClipService._internal();
 
-  Future<File?> createClip({
+  Future<AudioClipResult> createClip({
     required Sermon sermon,
     required Duration start,
     required Duration end,
@@ -35,7 +41,31 @@ class AudioClipService {
       '${tmpDir.path}/${prefix}_${startSec}s_${endSec}s.mp3',
     );
 
-    // 1. Try backend ffmpeg clipper first (works for streamed & downloaded sermons)
+    // 1. Try local downloaded MP3 first if available (instant, works offline)
+    try {
+      final localPath = DownloadService().getLocalPath(sermon.id);
+      if (localPath != null && totalSec > 0) {
+        final localFile = File(localPath);
+        if (await localFile.exists()) {
+          final bytes = await localFile.readAsBytes();
+          final sliced = _sliceMp3Bytes(
+            bytes,
+            startSec.toDouble(),
+            endSec.toDouble(),
+            totalSec.toDouble(),
+          );
+          if (sliced.isNotEmpty) {
+            await outFile.writeAsBytes(sliced, flush: true);
+            return AudioClipResult(file: outFile);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('AudioClipService local slice failed: $e');
+    }
+
+    // 2. Try backend ffmpeg clipper
+    String? lastError;
     try {
       final uri = Uri.parse(
         '${ApiConstants.baseUrl}${ApiConstants.messageClip(sermon.id)}',
@@ -56,36 +86,59 @@ class AudioClipService {
           resp.statusCode < 300 &&
           resp.bodyBytes.isNotEmpty) {
         await outFile.writeAsBytes(resp.bodyBytes, flush: true);
-        return outFile;
+        return AudioClipResult(file: outFile);
       }
+      lastError = 'Server returned ${resp.statusCode}';
+      debugPrint('AudioClipService backend clip failed: $lastError');
     } catch (e) {
-      debugPrint('AudioClipService backend clip failed: $e');
+      lastError = e.toString();
+      debugPrint('AudioClipService backend clip error: $e');
     }
 
-    // 2. Offline fallback: slice locally downloaded MP3 file if available
-    try {
-      final localPath = DownloadService().getLocalPath(sermon.id);
-      if (localPath != null && totalSec > 0) {
-        final localFile = File(localPath);
-        if (await localFile.exists()) {
-          final bytes = await localFile.readAsBytes();
-          final sliced = _sliceMp3Bytes(
-            bytes,
-            startSec.toDouble(),
-            endSec.toDouble(),
-            totalSec.toDouble(),
-          );
-          if (sliced.isNotEmpty) {
-            await outFile.writeAsBytes(sliced, flush: true);
-            return outFile;
+    // 3. Fallback: HTTP Range request directly on sermon.audioUrl
+    final audioUrl = sermon.audioUrl;
+    if (audioUrl != null && audioUrl.isNotEmpty && totalSec > 0) {
+      try {
+        final audioUri = Uri.parse(audioUrl);
+        final headResp = await http
+            .head(audioUri)
+            .timeout(const Duration(seconds: 10));
+        final contentLenStr = headResp.headers['content-length'];
+        final totalBytes = int.tryParse(contentLenStr ?? '') ?? 0;
+        if (totalBytes > 4096) {
+          final startRatio = (startSec / totalSec).clamp(0.0, 1.0);
+          final endRatio = (endSec / totalSec).clamp(startRatio, 1.0);
+          final rawStart = (totalBytes * startRatio).floor().clamp(0, totalBytes - 1);
+          final rawEnd = (totalBytes * endRatio).ceil().clamp(rawStart + 1024, totalBytes - 1);
+          final rangeResp = await http
+              .get(audioUri, headers: {'Range': 'bytes=$rawStart-$rawEnd'})
+              .timeout(const Duration(seconds: 25));
+          if ((rangeResp.statusCode == 206 || rangeResp.statusCode == 200) &&
+              rangeResp.bodyBytes.isNotEmpty) {
+            final bytes = rangeResp.bodyBytes;
+            final aligned = _alignToMp3Frame(bytes);
+            await outFile.writeAsBytes(aligned, flush: true);
+            return AudioClipResult(file: outFile);
           }
         }
+      } catch (e) {
+        debugPrint('AudioClipService range fallback failed: $e');
       }
-    } catch (e) {
-      debugPrint('AudioClipService local slice failed: $e');
     }
 
-    return null;
+    return AudioClipResult(
+      error: lastError,
+    );
+  }
+
+  Uint8List _alignToMp3Frame(Uint8List data) {
+    final limit = data.length < 8192 ? data.length - 2 : 8192;
+    for (var i = 0; i < limit; i++) {
+      if (data[i] == 0xFF && (data[i + 1] & 0xE0) == 0xE0) {
+        return data.sublist(i);
+      }
+    }
+    return data;
   }
 
   Uint8List _sliceMp3Bytes(
