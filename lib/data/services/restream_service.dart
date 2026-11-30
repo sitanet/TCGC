@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/api_constants.dart';
 import '../../domain/entities/sermon.dart';
 import 'api_service.dart';
@@ -53,6 +55,25 @@ class RestreamService {
   RestreamService._internal();
 
   final ApiService _api = ApiService();
+  String? _cachedClientId;
+
+  Future<String> _getClientId() async {
+    if (_cachedClientId != null) return _cachedClientId!;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'restream_client_id';
+      var id = prefs.getString(key);
+      if (id == null || id.isEmpty) {
+        final rand = Random().nextInt(1 << 31);
+        id = '${DateTime.now().millisecondsSinceEpoch}_$rand';
+        await prefs.setString(key, id);
+      }
+      _cachedClientId = id;
+      return id;
+    } catch (_) {
+      return '${DateTime.now().millisecondsSinceEpoch}';
+    }
+  }
 
   Future<RestreamFetchResult> fetchActiveRestreamResult() async {
     try {
@@ -81,8 +102,11 @@ class RestreamService {
 
   Future<int?> sendHeartbeat(int restreamId) async {
     try {
+      final clientId = await _getClientId();
       final res = await _api
-          .postPublic(ApiConstants.audioRestreamHeartbeat(restreamId), {})
+          .post(ApiConstants.audioRestreamHeartbeat(restreamId), {
+            'client_id': clientId,
+          })
           .timeout(const Duration(seconds: 8));
       if (res.isSuccess) {
         return (res.data['listener_count'] as num?)?.toInt();
