@@ -124,6 +124,9 @@ class ApiConstants {
   static String audioRestreamHeartbeat(int id) =>
       '/audio-restream/$id/heartbeat/';
 
+  // Audio Clipping
+  static String messageClip(String id) => '/messages/$id/clip/';
+
   // Community
   static const String communityOnline = '/community/online/';
   static const String communityMembers = '/community/members/';

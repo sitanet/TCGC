@@ -11,6 +11,7 @@ import '../../../data/services/favorites_service.dart';
 import '../../../data/services/playlist_service.dart';
 import '../../../data/services/download_service.dart';
 import '../../../data/services/data_service.dart';
+import '../../../data/services/audio_clip_service.dart';
 import '../../../data/services/playback_position_service.dart';
 import '../../../main.dart';
 import '../../widgets/custom_app_bar.dart';
@@ -1915,6 +1916,14 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
                 },
               ),
               _buildQuickActionButton(
+                icon: Icons.content_cut_rounded,
+                label: 'Cut',
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  _showCutAndShareSheet(isDark, audioProvider);
+                },
+              ),
+              _buildQuickActionButton(
                 icon: Icons.share_outlined,
                 label: 'Share',
                 onTap: () {
@@ -2672,6 +2681,18 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
                     _discussInCommunity();
                   },
                 ),
+                // Cut & Share Clip
+                ListTile(
+                  leading: const Icon(Icons.content_cut_rounded),
+                  title: const Text('Cut & Share Audio Clip'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _showCutAndShareSheet(
+                      Theme.of(context).brightness == Brightness.dark,
+                      ref.read(audioPlayerChangeNotifierProvider),
+                    );
+                  },
+                ),
                 // Share
                 ListTile(
                   leading: const Icon(Icons.share),
@@ -2726,6 +2747,374 @@ Listen now: $shareUrl''';
     Share.share(shareText, subject: formattedTitle);
     // Track share action to backend
     _trackMessageStat('share', true);
+  }
+
+  void _showCutAndShareSheet(bool isDark, AudioPlayerProvider audioProvider) {
+    final sermon = widget.sermon;
+    final rawTotal = audioProvider.duration.inSeconds > 0
+        ? audioProvider.duration.inSeconds
+        : sermon.duration.inSeconds;
+    if (rawTotal <= 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Audio duration is still loading. Please try again in a moment.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final totalSec = rawTotal.toDouble();
+    final currentPos = audioProvider.position.inSeconds.toDouble().clamp(0.0, totalSec);
+    double startSec = (currentPos - 15).clamp(0.0, (totalSec - 10).clamp(0.0, totalSec));
+    double endSec = (startSec + 30).clamp(startSec + 5, totalSec);
+    if (endSec - startSec > 120) {
+      endSec = startSec + 120;
+    }
+
+    bool isCutting = false;
+    bool isPreviewing = false;
+
+    String fmtSec(int sec) {
+      final h = sec ~/ 3600;
+      final m = (sec % 3600) ~/ 60;
+      final s = sec % 60;
+      if (h > 0) {
+        return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+      }
+      return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? AppColors.cardDark : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final clipLen = (endSec - startSec).round();
+
+          void setPreset(int seconds) {
+            setSheetState(() {
+              final targetLen = seconds.toDouble().clamp(5.0, 120.0);
+              endSec = (startSec + targetLen).clamp(startSec + 5, totalSec);
+              if (endSec - startSec < targetLen && startSec > 0) {
+                startSec = (endSec - targetLen).clamp(0.0, totalSec - 5);
+              }
+            });
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                14,
+                20,
+                20 + MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withOpacity(0.35),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryGold.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.content_cut_rounded,
+                          color: AppColors.primaryGold,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Cut & Share Audio Clip',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : Colors.black87,
+                              ),
+                            ),
+                            Text(
+                              sermon.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: isDark ? Colors.white60 : Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryGold.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${fmtSec(clipLen)} / 2:00 max',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryGold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Start: ${fmtSec(startSec.round())}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      Text(
+                        'End: ${fmtSec(endSec.round())}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                  RangeSlider(
+                    values: RangeValues(startSec, endSec),
+                    min: 0,
+                    max: totalSec,
+                    activeColor: AppColors.primaryGold,
+                    inactiveColor: AppColors.primaryGold.withOpacity(0.2),
+                    onChanged: isCutting
+                        ? null
+                        : (values) {
+                            setSheetState(() {
+                              var s = values.start;
+                              var e = values.end;
+                              if (e - s < 5) {
+                                if (s != startSec) {
+                                  s = (e - 5).clamp(0.0, totalSec - 5);
+                                } else {
+                                  e = (s + 5).clamp(5.0, totalSec);
+                                }
+                              }
+                              if (e - s > 120) {
+                                if (s != startSec) {
+                                  e = s + 120;
+                                } else {
+                                  s = e - 120;
+                                }
+                              }
+                              startSec = s;
+                              endSec = e;
+                            });
+                          },
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          OutlinedButton(
+                            onPressed: isCutting
+                                ? null
+                                : () => setSheetState(() {
+                                      startSec = (startSec - 5).clamp(0.0, endSec - 5);
+                                    }),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('-5s', style: TextStyle(fontSize: 12)),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton(
+                            onPressed: isCutting
+                                ? null
+                                : () => setSheetState(() {
+                                      startSec = (startSec + 5).clamp(0.0, endSec - 5);
+                                    }),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('+5s', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          OutlinedButton(
+                            onPressed: isCutting
+                                ? null
+                                : () => setSheetState(() {
+                                      endSec = (endSec - 5).clamp(startSec + 5, totalSec);
+                                    }),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('-5s', style: TextStyle(fontSize: 12)),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton(
+                            onPressed: isCutting
+                                ? null
+                                : () => setSheetState(() {
+                                      endSec = (endSec + 5)
+                                          .clamp(startSec + 5, (startSec + 120).clamp(0.0, totalSec));
+                                    }),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('+5s', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: [15, 30, 60, 90].map((sec) {
+                      final selected = (clipLen - sec).abs() <= 1;
+                      return ChoiceChip(
+                        label: Text('${sec}s'),
+                        selected: selected,
+                        selectedColor: AppColors.primaryGold.withOpacity(0.25),
+                        onSelected: isCutting ? null : (_) => setPreset(sec),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: isCutting
+                              ? null
+                              : () async {
+                                  if (isPreviewing) {
+                                    await audioProvider.pause();
+                                    setSheetState(() => isPreviewing = false);
+                                  } else {
+                                    setSheetState(() => isPreviewing = true);
+                                    await audioProvider.seek(
+                                      Duration(seconds: startSec.round()),
+                                    );
+                                    await audioProvider.play();
+                                  }
+                                },
+                          icon: Icon(
+                            isPreviewing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          ),
+                          label: Text(isPreviewing ? 'Pause' : 'Preview'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          onPressed: isCutting
+                              ? null
+                              : () async {
+                                  setSheetState(() => isCutting = true);
+                                  final startDur = Duration(seconds: startSec.round());
+                                  final endDur = Duration(seconds: endSec.round());
+                                  final clipFile = await AudioClipService().createClip(
+                                    sermon: sermon,
+                                    start: startDur,
+                                    end: endDur,
+                                    totalDuration: Duration(seconds: totalSec.round()),
+                                  );
+                                  if (!ctx.mounted) return;
+                                  setSheetState(() => isCutting = false);
+                                  if (clipFile == null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Could not cut this audio clip. Please check your connection and try again.',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  Navigator.pop(ctx);
+                                  final shareUrl =
+                                      'https://tcgc.thecitygatechurch.org/app/message/${sermon.id}/';
+                                  final caption =
+                                      '🎧 "${sermon.title}" (${fmtSec(startSec.round())} - ${fmtSec(endSec.round())})\n\nListen to the full message: $shareUrl';
+                                  await Share.shareXFiles(
+                                    [XFile(clipFile.path, mimeType: 'audio/mpeg')],
+                                    text: caption,
+                                    subject: sermon.title,
+                                  );
+                                  _trackMessageStat('share', true);
+                                },
+                          icon: isCutting
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.black,
+                                  ),
+                                )
+                              : const Icon(Icons.share_rounded),
+                          label: Text(isCutting ? 'Cutting...' : 'Cut & Share'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryGold,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            textStyle: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showDeleteDownloadDialog(BuildContext context, bool isDark) {
