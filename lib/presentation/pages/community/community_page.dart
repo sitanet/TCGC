@@ -1736,23 +1736,28 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                     ),
                   ),
                 ),
-              if (m.listeningMessageId != null && m.unreadCount == 0)
+              if ((m.isRestreaming || m.listeningMessageId != null) &&
+                  m.unreadCount == 0)
                 Positioned(
                   top: 0,
                   right: 0,
                   child: Container(
-                    width: 16,
-                    height: 16,
+                    width: 17,
+                    height: 17,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF22C55E),
+                      color: m.isRestreaming
+                          ? const Color(0xFFEF4444)
+                          : const Color(0xFF22C55E),
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: isDark ? AppColors.cardDark : Colors.white,
                         width: 1.5,
                       ),
                     ),
-                    child: const Icon(
-                      Icons.headphones_rounded,
+                    child: Icon(
+                      m.isRestreaming
+                          ? Icons.podcasts_rounded
+                          : Icons.headphones_rounded,
                       size: 10,
                       color: Colors.white,
                     ),
@@ -2196,34 +2201,50 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                       ),
                     ],
                   ),
-                  if (member.listeningMessageId != null) ...[
+                  if (member.isRestreaming || member.listeningMessageId != null) ...[
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.primaryGold
+                        color: (member.isRestreaming
+                                ? const Color(0xFFEF4444)
+                                : AppColors.primaryGold)
                             .withValues(alpha: isDark ? 0.14 : 0.1),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: AppColors.primaryGold.withValues(alpha: 0.4),
+                          color: (member.isRestreaming
+                                  ? const Color(0xFFEF4444)
+                                  : AppColors.primaryGold)
+                              .withValues(alpha: 0.45),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.headphones_rounded,
-                              color: AppColors.primaryGold, size: 20),
+                          Icon(
+                            member.isRestreaming
+                                ? Icons.podcasts_rounded
+                                : Icons.headphones_rounded,
+                            color: member.isRestreaming
+                                ? const Color(0xFFEF4444)
+                                : AppColors.primaryGold,
+                            size: 20,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'LISTENING NOW',
+                                Text(
+                                  member.isRestreaming
+                                      ? 'RESTREAMING LIVE'
+                                      : 'LISTENING NOW',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.6,
-                                    color: AppColors.primaryGold,
+                                    color: member.isRestreaming
+                                        ? const Color(0xFFEF4444)
+                                        : AppColors.primaryGold,
                                   ),
                                 ),
                                 Text(
@@ -2247,7 +2268,9 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                               _joinMemberListening(member);
                             },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primaryGold,
+                              backgroundColor: member.isRestreaming
+                                  ? const Color(0xFFEF4444)
+                                  : AppColors.primaryGold,
                               elevation: 0,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 8),

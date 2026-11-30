@@ -17,6 +17,7 @@ class OnlineMember {
   final int followersCount;
   final int unreadCount;
   final bool isRoomAdmin;
+  final bool isRestreaming;
   final int? listeningMessageId;
   final String? listeningMessageTitle;
   final double listeningPositionSeconds;
@@ -34,6 +35,7 @@ class OnlineMember {
     this.followersCount = 0,
     this.unreadCount = 0,
     this.isRoomAdmin = false,
+    this.isRestreaming = false,
     this.listeningMessageId,
     this.listeningMessageTitle,
     this.listeningPositionSeconds = 0.0,
@@ -57,6 +59,7 @@ class OnlineMember {
         followersCount: followersCount ?? this.followersCount,
         unreadCount: unreadCount ?? this.unreadCount,
         isRoomAdmin: isRoomAdmin,
+        isRestreaming: isRestreaming,
         listeningMessageId: listeningMessageId,
         listeningMessageTitle: listeningMessageTitle,
         listeningPositionSeconds: listeningPositionSeconds,
@@ -75,6 +78,7 @@ class OnlineMember {
         followersCount: j['followers_count'] ?? 0,
         unreadCount: j['unread_count'] ?? 0,
         isRoomAdmin: j['is_admin'] ?? false,
+        isRestreaming: j['is_restreaming'] ?? false,
         listeningMessageId: j['listening_message_id'],
         listeningMessageTitle: j['listening_message_title'],
         listeningPositionSeconds:
