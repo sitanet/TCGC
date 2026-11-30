@@ -225,10 +225,44 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> play() async {
     _pausedByInterruption = false;
+    try {
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+    } catch (_) {}
+
     // If player is in idle state, the source was released by system - reload it
     if (_player.processingState == ProcessingState.idle) {
       debugPrint('Player in idle state, reloading source...');
       if (_currentUrl != null && _currentMediaItem != null) {
+        // Retry briefly in case cellular data is reconnecting right after a phone call
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            if (_currentMediaItem!.id == 'livestream') {
+              await setLiveAudioSource(_currentUrl!, _currentMediaItem!);
+            } else {
+              await setAudioSourceWithPosition(_currentUrl!, _currentMediaItem!, _lastPosition);
+            }
+            await _player.play();
+            debugPrint('Successfully reloaded and resumed playback');
+            return;
+          } catch (e) {
+            debugPrint('Error reloading audio source (attempt ${attempt + 1}): $e');
+            if (attempt < 2) {
+              await Future.delayed(Duration(seconds: (attempt + 1) * 2));
+            }
+          }
+        }
+      } else {
+        debugPrint('No previous audio to reload');
+      }
+      return;
+    }
+    try {
+      await _player.play();
+    } catch (e) {
+      debugPrint('Play resume failed, attempting reload: $e');
+      if (_currentUrl != null && _currentMediaItem != null) {
+        await Future.delayed(const Duration(seconds: 2));
         try {
           if (_currentMediaItem!.id == 'livestream') {
             await setLiveAudioSource(_currentUrl!, _currentMediaItem!);
@@ -236,16 +270,11 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
             await setAudioSourceWithPosition(_currentUrl!, _currentMediaItem!, _lastPosition);
           }
           await _player.play();
-          debugPrint('Successfully reloaded and resumed playback');
-        } catch (e) {
-          debugPrint('Error reloading audio source: $e');
+        } catch (e2) {
+          debugPrint('Retry reload failed: $e2');
         }
-      } else {
-        debugPrint('No previous audio to reload');
       }
-      return;
     }
-    await _player.play();
   }
 
   @override
