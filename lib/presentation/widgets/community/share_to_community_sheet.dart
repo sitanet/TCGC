@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
@@ -78,18 +79,29 @@ class _ShareToCommunitySheetState extends ConsumerState<ShareToCommunitySheet> {
     if (!auth.isAuthenticated) return;
     final community = ref.read(communityChangeNotifierProvider);
     if (community.rooms.isEmpty) {
-      setState(() => _loadingRooms = true);
-      await community.fetchRooms();
+      await community.loadCachedData();
+    }
+    if (community.rooms.isNotEmpty) {
       if (mounted) {
         setState(() {
           _loadingRooms = false;
-          if (community.rooms.isNotEmpty) {
-            _selectedRoom ??= community.rooms.first;
-          }
+          _selectedRoom ??= community.rooms.first;
         });
       }
-    } else {
-      setState(() => _selectedRoom ??= community.rooms.first);
+      // Refresh silently in background so list stays up-to-date
+      unawaited(community.fetchRooms());
+      return;
+    }
+
+    if (mounted) setState(() => _loadingRooms = true);
+    await community.fetchRooms();
+    if (mounted) {
+      setState(() {
+        _loadingRooms = false;
+        if (community.rooms.isNotEmpty) {
+          _selectedRoom ??= community.rooms.first;
+        }
+      });
     }
   }
 

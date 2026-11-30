@@ -565,12 +565,12 @@ class CommunityProvider extends ChangeNotifier {
     try {
       debugPrint('fetchRooms: calling API...');
       var res = await _api.get(ApiConstants.communityRooms)
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 429) {
         // Brief backoff and single retry on rate limit
         await Future.delayed(const Duration(seconds: 2));
         res = await _api.get(ApiConstants.communityRooms)
-            .timeout(const Duration(seconds: 30));
+            .timeout(const Duration(seconds: 15));
       }
       debugPrint('fetchRooms: status=${res.statusCode}, success=${res.isSuccess}');
       if (res.statusCode == 401) {

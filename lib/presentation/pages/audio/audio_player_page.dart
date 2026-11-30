@@ -77,6 +77,17 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
       Future.delayed(const Duration(milliseconds: 1200), () {
         if (!mounted) return;
         _loadRelatedCategoryMessages();
+        // Pre-warm community rooms cache so Discuss opens instantly
+        if (ref.read(authChangeNotifierProvider).isAuthenticated) {
+          final community = ref.read(communityChangeNotifierProvider);
+          if (community.rooms.isEmpty) {
+            community.loadCachedData().then((_) {
+              if (mounted && community.rooms.isEmpty) {
+                community.fetchRooms();
+              }
+            });
+          }
+        }
       });
     });
   }
