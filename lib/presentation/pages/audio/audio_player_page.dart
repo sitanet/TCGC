@@ -1724,37 +1724,43 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final defaultColor = isDark ? Colors.white70 : Colors.black87;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              customIcon ??
-                  Icon(
-                    icon,
-                    size: 24,
-                    color: iconColor ?? defaultColor,
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                customIcon ??
+                    Icon(
+                      icon,
+                      size: 22,
+                      color: iconColor ?? defaultColor,
+                    ),
+                const SizedBox(height: 5),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                      color: textColor ??
+                          (isActive
+                              ? AppColors.primaryGold
+                              : (isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight)),
+                    ),
                   ),
-              const SizedBox(height: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                  color: textColor ??
-                      (isActive
-                          ? AppColors.primaryGold
-                          : (isDark
-                              ? AppColors.textSecondaryDark
-                              : AppColors.textSecondaryLight)),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1893,7 +1899,7 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
                     ? (timerRemaining != null && timerRemaining.inMinutes > 0
                         ? '${timerRemaining.inMinutes}m left'
                         : '<1m')
-                    : 'Sleep Timer',
+                    : 'Timer',
                 isActive: isTimerActive,
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -2650,7 +2656,7 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
                   title: Text(
                     audioProvider.isSleepTimerActive
                         ? 'Sleep Timer (${audioProvider.sleepTimerRemaining != null && audioProvider.sleepTimerRemaining!.inMinutes > 0 ? "${audioProvider.sleepTimerRemaining!.inMinutes}m left" : "<1m left"})'
-                        : 'Sleep Timer',
+                        : 'Timer',
                   ),
                   onTap: () {
                     Navigator.pop(context);
