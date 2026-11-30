@@ -1473,68 +1473,75 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
   void _showSpeedBottomSheet(bool isDark, AudioPlayerProvider audioProvider) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
         final bottomPadding = MediaQuery.of(context).padding.bottom;
         return Container(
-          padding: EdgeInsets.only(top: 16, bottom: 24 + bottomPadding),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.75,
+          ),
+          padding: EdgeInsets.only(top: 14, bottom: 16 + bottomPadding),
           decoration: BoxDecoration(
             color: isDark ? AppColors.cardDark : Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.dividerDark : AppColors.dividerLight,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Text(
-                  'Playback Speed',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              const Divider(),
-              ...AudioPlayerProvider.availableSpeeds.map(
-                (speed) => ListTile(
-                  leading: Icon(
-                    audioProvider.playbackSpeed == speed
-                        ? Icons.check
-                        : Icons.speed,
-                    color: audioProvider.playbackSpeed == speed
-                        ? AppColors.primaryGold
-                        : (isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.dividerDark : AppColors.dividerLight,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                  title: Text(
-                    '${speed}x${speed == 1.0 ? ' (Normal)' : ''}',
-                    style: TextStyle(
-                      fontWeight: audioProvider.playbackSpeed == speed
-                          ? FontWeight.w600
-                          : FontWeight.normal,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Text(
+                    'Playback Speed',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const Divider(height: 12),
+                ...AudioPlayerProvider.availableSpeeds.map(
+                  (speed) => ListTile(
+                    dense: true,
+                    visualDensity: const VisualDensity(vertical: -1),
+                    leading: Icon(
+                      audioProvider.playbackSpeed == speed
+                          ? Icons.check
+                          : Icons.speed,
                       color: audioProvider.playbackSpeed == speed
                           ? AppColors.primaryGold
-                          : null,
+                          : (isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight),
                     ),
+                    title: Text(
+                      '${speed}x${speed == 1.0 ? ' (Normal)' : ''}',
+                      style: TextStyle(
+                        fontWeight: audioProvider.playbackSpeed == speed
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                        color: audioProvider.playbackSpeed == speed
+                            ? AppColors.primaryGold
+                            : null,
+                      ),
+                    ),
+                    onTap: () {
+                      audioProvider.setPlaybackSpeed(speed);
+                      Navigator.pop(context);
+                    },
                   ),
-                  onTap: () {
-                    audioProvider.setPlaybackSpeed(speed);
-                    Navigator.pop(context);
-                  },
                 ),
-              ),
-              SizedBox(height: 8 + bottomPadding),
-            ],
+              ],
+            ),
           ),
         );
       },
