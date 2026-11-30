@@ -2379,13 +2379,20 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     }
 
     if (member.listeningMessageId == null) return;
-    final sermon = await DataService()
-        .getMessageById(member.listeningMessageId.toString());
+    final msgIdStr = member.listeningMessageId.toString();
+    if (msgIdStr == 'livestream') {
+      ref.read(mainTabIndexProvider.notifier).state = 2;
+      return;
+    }
+
+    final sermon = await DataService().getMessageById(msgIdStr);
     if (!mounted) return;
     if (sermon == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Could not load message'),
+          content: Text(
+            'Could not open that audio message. Check your internet connection and pull down to refresh.',
+          ),
           backgroundColor: Colors.red,
         ),
       );

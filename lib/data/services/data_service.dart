@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/api_constants.dart';
 import '../../domain/entities/sermon.dart';
@@ -124,9 +125,49 @@ class DataService {
   }
 
   Future<Sermon?> getMessageById(String messageId) async {
+    try {
+      final cached = await getMessages();
+      final match = cached.where((s) => s.id == messageId).firstOrNull;
+      if (match != null) return match;
+    } catch (_) {}
+
+    if (messageId.startsWith('teens_')) {
+      try {
+        final rawId = messageId.substring(6);
+        final teens = await getTeensContent();
+        final t = teens.where((x) => x.id == rawId).firstOrNull;
+        if (t != null) {
+          return Sermon(
+            id: messageId,
+            title: t.title,
+            description: t.description,
+            speaker: t.speaker,
+            imageUrl: t.thumbnailUrl,
+            audioUrl: t.audioUrl,
+            videoUrl: t.videoUrl,
+            transcript: t.transcript,
+            category: 'teens_${t.category}',
+            categoryName: t.category.isNotEmpty ? t.category : 'Teenagers & Young Adults',
+            date: t.date,
+            duration: t.duration ?? Duration.zero,
+          );
+        }
+      } catch (_) {}
+    }
+
     final response = await _api.get('${ApiConstants.messages}$messageId/');
     if (response.isSuccess) {
       return Sermon.fromJson(response.data);
+    }
+    if (response.statusCode == 401) {
+      try {
+        final resp = await http
+            .get(Uri.parse('${ApiConstants.baseUrl}${ApiConstants.messages}$messageId/'))
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return Sermon.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+        }
+      } catch (_) {}
     }
     return null;
   }
