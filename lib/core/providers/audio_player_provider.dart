@@ -341,9 +341,8 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     
     _subscriptions.add(
       _audioHandler!.durationStream.listen((dur) {
-        final newDuration = dur ?? Duration.zero;
-        if (_duration != newDuration) {
-          _duration = newDuration;
+        if (dur != null && dur > Duration.zero && _duration != dur) {
+          _duration = dur;
           notifyListeners();
         }
       }, onError: (error) {
@@ -412,9 +411,8 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     
     _subscriptions.add(
       _fallbackPlayer!.durationStream.listen((dur) {
-        final newDuration = dur ?? Duration.zero;
-        if (_duration != newDuration) {
-          _duration = newDuration;
+        if (dur != null && dur > Duration.zero && _duration != dur) {
+          _duration = dur;
           notifyListeners();
         }
       }, onError: (error) {
@@ -780,6 +778,9 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     _errorMessage = null;
     _currentSermon = sermon;
     _position = startPosition;
+    if (sermon.duration > Duration.zero) {
+      _duration = sermon.duration;
+    }
 
     final audioUrl = sermon.audioUrl;
     if (audioUrl == null || audioUrl.isEmpty) {

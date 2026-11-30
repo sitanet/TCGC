@@ -1924,7 +1924,9 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
   }
 
   Widget _buildProgressBar(bool isDark, AudioPlayerProvider audioProvider) {
-    final duration = audioProvider.duration;
+    final rawDuration = audioProvider.duration;
+    final sermonDuration = audioProvider.currentSermon?.duration ?? Duration.zero;
+    final duration = rawDuration > Duration.zero ? rawDuration : sermonDuration;
     final position = audioProvider.position;
     final durationMs = duration.inMilliseconds.toDouble();
     final positionMs = position.inMilliseconds.toDouble();
@@ -1966,37 +1968,49 @@ class _AudioPlayerPageState extends ConsumerState<AudioPlayerPage> {
               ],
             ),
           ),
-        SliderTheme(
-          data: SliderThemeData(
-            trackHeight: 4.5,
-            thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: isLive ? 0 : 7,
-              elevation: isLive ? 0 : 3,
+        if (isLive)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: durationMs > 0 ? sliderValue : null,
+                minHeight: 5,
+                backgroundColor: isDark
+                    ? AppColors.dividerDark
+                    : AppColors.dividerLight,
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  Colors.redAccent,
+                ),
+              ),
             ),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 15),
-            activeTrackColor: isLive ? Colors.redAccent : AppColors.primaryGold,
-            disabledActiveTrackColor: Colors.redAccent,
-            inactiveTrackColor: isDark
-                ? AppColors.dividerDark
-                : AppColors.dividerLight,
-            disabledInactiveTrackColor: isDark
-                ? AppColors.dividerDark
-                : AppColors.dividerLight,
-            thumbColor: AppColors.primaryGold,
-            overlayColor: AppColors.primaryGold.withOpacity(0.18),
+          )
+        else
+          SliderTheme(
+            data: SliderThemeData(
+              trackHeight: 4.5,
+              thumbShape: const RoundSliderThumbShape(
+                enabledThumbRadius: 7,
+                elevation: 3,
+              ),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 15),
+              activeTrackColor: AppColors.primaryGold,
+              inactiveTrackColor: isDark
+                  ? AppColors.dividerDark
+                  : AppColors.dividerLight,
+              thumbColor: AppColors.primaryGold,
+              overlayColor: AppColors.primaryGold.withOpacity(0.18),
+            ),
+            child: Slider(
+              value: sliderValue,
+              onChanged: (value) {
+                final newPosition = Duration(
+                  milliseconds: (value * durationMs).toInt(),
+                );
+                audioProvider.seek(newPosition);
+              },
+            ),
           ),
-          child: Slider(
-            value: sliderValue,
-            onChanged: isLive
-                ? null
-                : (value) {
-                    final newPosition = Duration(
-                      milliseconds: (value * durationMs).toInt(),
-                    );
-                    audioProvider.seek(newPosition);
-                  },
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
