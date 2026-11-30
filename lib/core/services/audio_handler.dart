@@ -230,7 +230,11 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
       debugPrint('Player in idle state, reloading source...');
       if (_currentUrl != null && _currentMediaItem != null) {
         try {
-          await setAudioSourceWithPosition(_currentUrl!, _currentMediaItem!, _lastPosition);
+          if (_currentMediaItem!.id == 'livestream') {
+            await setLiveAudioSource(_currentUrl!, _currentMediaItem!);
+          } else {
+            await setAudioSourceWithPosition(_currentUrl!, _currentMediaItem!, _lastPosition);
+          }
           await _player.play();
           debugPrint('Successfully reloaded and resumed playback');
         } catch (e) {
