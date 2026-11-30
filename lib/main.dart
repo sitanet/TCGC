@@ -55,6 +55,11 @@ import 'presentation/widgets/auth_required_sheet.dart';
 import 'data/services/ask_wing_ai_service.dart';
 import 'core/services/token_service.dart';
 import 'core/utils/error_handler.dart';
+import 'data/services/audio_cache_service.dart';
+import 'data/services/local_database_service.dart';
+import 'data/services/feature_toggle_service.dart';
+import 'data/services/teens_cache_service.dart';
+import 'data/services/transcript_cache_service.dart';
 
 final communityChangeNotifierProvider =
     ChangeNotifierProvider<CommunityProvider>((ref) => CommunityProvider());
@@ -303,8 +308,48 @@ class _MyAppState extends ConsumerState<MyApp> {
     _initializeApp();
   }
 
+  Future<void> _clearStaleCachesOnAppUpdate() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final currentBuild = info.buildNumber;
+      if (currentBuild.isEmpty) return;
+
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'last_installed_build_number';
+      final previousBuild = prefs.getString(key);
+
+      if (previousBuild != currentBuild) {
+        if (previousBuild != null) {
+          debugPrint(
+            'App updated from build $previousBuild to $currentBuild — refreshing stale caches',
+          );
+          await Future.wait([
+            AudioCacheService().clearMetadataCache(),
+            LocalDatabaseService().clearAllData(),
+            FeatureToggleService().clearCaches(),
+            TeensCacheService().clearCache(),
+            TranscriptCacheService().clearCache(),
+            _interestsService.clearDailyPicks(),
+            prefs.remove('cached_beginner_categories_json'),
+            prefs.remove('cached_teens_events'),
+            prefs.remove('cached_teens_events_time'),
+            prefs.remove('cached_teens_banner_url'),
+            prefs.remove('cached_teens_banner_url_time'),
+          ]);
+        }
+        await prefs.setString(key, currentBuild);
+      }
+    } catch (e) {
+      debugPrint('Error clearing stale caches on app update: $e');
+    }
+  }
+
   Future<void> _initializeApp() async {
     try {
+      await _clearStaleCachesOnAppUpdate().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {},
+      );
       final authProvider = ref.read(authChangeNotifierProvider);
 
       // Restore session from local storage cache (< 5ms, non-network)
