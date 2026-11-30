@@ -188,7 +188,9 @@ class ListenTogetherNotifier extends ChangeNotifier {
       }));
 
       _syncTimer?.cancel();
-      _syncTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pushState());
+      _syncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        if (!_isLoading && _player.playing) _pushState();
+      });
 
       _isLoading = false;
       notifyListeners();
@@ -247,7 +249,9 @@ class ListenTogetherNotifier extends ChangeNotifier {
 
       _syncTimer?.cancel();
       if (_isHost) {
-        _syncTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pushState());
+        _syncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+          if (!_isLoading && _player.playing) _pushState();
+        });
       } else {
         // Notify host that this listener joined
         Future(() async {
@@ -257,8 +261,9 @@ class ListenTogetherNotifier extends ChangeNotifier {
             });
           } catch (_) {}
         });
-        // Poll every 1.5s to stay responsive while avoiding 429 rate limits
-        _syncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _pollAndSync());
+        // Poll every 4s — server hosts the live playback clock so playback stays
+        // smooth even if the host phone has poor network.
+        _syncTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollAndSync());
       }
 
       _isLoading = false;
@@ -388,7 +393,7 @@ class ListenTogetherNotifier extends ChangeNotifier {
 
       if (isSnapshotRecent && !isBuffering && !inSeekCooldown) {
         final localMs = _player.position.inMilliseconds;
-        if ((estimatedRemoteMs - localMs).abs() > 6000) {
+        if ((estimatedRemoteMs - localMs).abs() > 8000) {
           await _player.seek(Duration(milliseconds: estimatedRemoteMs));
           _lastSeekTime = DateTime.now();
         }
