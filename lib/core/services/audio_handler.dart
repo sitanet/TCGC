@@ -85,13 +85,11 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
               _player.setVolume(1.0);
               break;
             case AudioInterruptionType.pause:
+            case AudioInterruptionType.unknown:
               if (_pausedByInterruption) {
                 _pausedByInterruption = false;
                 play();
               }
-              break;
-            case AudioInterruptionType.unknown:
-              _pausedByInterruption = false;
               break;
           }
         }

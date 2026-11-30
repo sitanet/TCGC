@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import '../../data/services/api_service.dart';
 import '../constants/api_constants.dart';
+import '../services/audio_handler.dart';
+import 'audio_player_provider.dart';
 import 'community_provider.dart';
 
 final listenTogetherProvider = ChangeNotifierProvider<ListenTogetherNotifier>((ref) {
@@ -13,7 +16,11 @@ final listenTogetherProvider = ChangeNotifierProvider<ListenTogetherNotifier>((r
 
 class ListenTogetherNotifier extends ChangeNotifier {
   final ApiService _api = ApiService();
-  final AudioPlayer _player = AudioPlayer();
+  MyAudioHandler? _activeHandler;
+  AudioPlayer? _fallbackLocalPlayer;
+
+  AudioPlayer get _player =>
+      _activeHandler?.player ?? (_fallbackLocalPlayer ??= AudioPlayer());
 
   ListenSession? _session;
   int? _currentRoomId;
@@ -54,6 +61,15 @@ class ListenTogetherNotifier extends ChangeNotifier {
   AudioPlayer get player => _player;
 
   ListenTogetherNotifier() {
+    _attachPlayerListeners();
+  }
+
+  void _attachPlayerListeners() {
+    _posSub?.cancel();
+    _durSub?.cancel();
+    _playSub?.cancel();
+    _stateSub?.cancel();
+
     _posSub = _player.positionStream.listen((_) => notifyListeners());
     _durSub = _player.durationStream.listen((_) => notifyListeners());
     _playSub = _player.playingStream.listen((playing) {
@@ -67,6 +83,35 @@ class ListenTogetherNotifier extends ChangeNotifier {
           state.processingState == ProcessingState.loading;
       notifyListeners();
     });
+  }
+
+  Future<void> _prepareForegroundAudio({
+    required String url,
+    required String title,
+    required String subtitle,
+    Duration initialPosition = Duration.zero,
+  }) async {
+    if (sharedAudioHandler == null) {
+      await initAudioService();
+    }
+    _activeHandler = sharedAudioHandler;
+    _attachPlayerListeners();
+    await _configureAudioSession();
+
+    if (_activeHandler != null) {
+      final item = MediaItem(
+        id: 'listen_together_${_currentRoomId ?? 0}',
+        title: title.isNotEmpty ? title : 'Listen Together',
+        artist: subtitle,
+        album: 'TCGC Listen Together',
+      );
+      await _activeHandler!.setAudioSourceWithPosition(url, item, initialPosition);
+    } else {
+      await _player.setUrl(url);
+      if (initialPosition > Duration.zero) {
+        await _player.seek(initialPosition);
+      }
+    }
   }
 
   static String _normalizeAudioUrl(String url) {
@@ -131,11 +176,14 @@ class ListenTogetherNotifier extends ChangeNotifier {
       _isHost = true;
       _isJoined = true;
 
-      await _configureAudioSession();
-      await _player.setUrl(normalizedUrl);
+      await _prepareForegroundAudio(
+        url: normalizedUrl,
+        title: resourceTitle,
+        subtitle: 'Listening Together · $hostName',
+      );
       // Do NOT await _player.play() — just_audio's play() Future only completes
       // when playback finishes or pauses, which would block _syncTimer and _isLoading.
-      unawaited(_player.play().catchError((e) {
+      unawaited((_activeHandler != null ? _activeHandler!.play() : _player.play()).catchError((e) {
         debugPrint('startAsHost play error: $e');
       }));
 
@@ -169,8 +217,6 @@ class ListenTogetherNotifier extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _configureAudioSession();
-      await _player.setUrl(_normalizeAudioUrl(session.audioUrl));
       _lastServerUpdatedAt = session.updatedAt;
       _lastServerPositionMs = (session.positionSeconds * 1000).round();
       _lastSnapshotReceivedAt = DateTime.now();
@@ -182,12 +228,17 @@ class ListenTogetherNotifier extends ChangeNotifier {
           targetMs += ageMs;
         }
       }
+      await _prepareForegroundAudio(
+        url: _normalizeAudioUrl(session.audioUrl),
+        title: session.resourceTitle,
+        subtitle: 'Listening with ${session.hostName}',
+        initialPosition: targetMs > 0 ? Duration(milliseconds: targetMs) : Duration.zero,
+      );
       if (targetMs > 0) {
-        await _player.seek(Duration(milliseconds: targetMs));
         _lastSeekTime = DateTime.now();
       }
       if (session.isPlaying) {
-        unawaited(_player.play().catchError((e) {
+        unawaited((_activeHandler != null ? _activeHandler!.play() : _player.play()).catchError((e) {
           debugPrint('joinAsListener play error: $e');
         }));
       } else {
@@ -461,7 +512,7 @@ class ListenTogetherNotifier extends ChangeNotifier {
     _durSub?.cancel();
     _playSub?.cancel();
     _stateSub?.cancel();
-    _player.dispose();
+    _fallbackLocalPlayer?.dispose();
     super.dispose();
   }
 }

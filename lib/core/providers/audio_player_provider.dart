@@ -20,6 +20,9 @@ AudioPlayer? _fallbackPlayer;
 bool _audioServiceInitialized = false;
 bool _useAudioService = false;
 
+/// Shared foreground AudioService handler for sermons, live radio, and Listen Together.
+MyAudioHandler? get sharedAudioHandler => _audioHandler;
+
 /// Fix malformed URLs (missing protocol prefix, etc.)
 String _fixAudioUrl(String url) {
   if (url.startsWith('ttps://')) {
