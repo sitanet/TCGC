@@ -109,6 +109,8 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     _homeScrollController = ScrollController();
     _homeScrollController.addListener(_onHomeScroll);
+    _loadActiveRestream();
+    _loadMixlrLiveStatus();
     // Load data after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initServices();

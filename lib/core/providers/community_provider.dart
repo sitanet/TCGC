@@ -240,6 +240,7 @@ class CommunityProvider extends ChangeNotifier {
   List<String> _typingUsers = [];
   List<String> _recordingUsers = [];
   int? _currentRoomId = 0;
+  final Map<int, List<ChatMessage>> _roomMessagesCache = {};
   int _messagesFetchVersion = 0;
   bool _isLoading = false;
   bool _isSending = false;
@@ -683,10 +684,11 @@ class CommunityProvider extends ChangeNotifier {
 
   Future<void> fetchMessages(int roomId) async {
     if (_currentRoomId != roomId) {
-      _messages = [];
+      _messages = List<ChatMessage>.from(_roomMessagesCache[roomId] ?? const []);
       _typingUsers = [];
       _recordingUsers = [];
       _currentRoomId = roomId;
+      notifyListeners();
     }
     final fetchVersion = ++_messagesFetchVersion;
     try {
@@ -696,6 +698,7 @@ class CommunityProvider extends ChangeNotifier {
           fetchVersion == _messagesFetchVersion) {
         final list = res.data['messages'] as List? ?? [];
         final serverMsgs = list.map((e) => ChatMessage.fromJson(e)).toList();
+        _roomMessagesCache[roomId] = List<ChatMessage>.from(serverMsgs);
         // Preserve any optimistic (in-flight) messages not yet confirmed by the server
         final pendingOptimistic = _messages.where((m) => m.id < 0).toList();
         _messages = [...serverMsgs, ...pendingOptimistic];

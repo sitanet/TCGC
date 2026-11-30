@@ -64,7 +64,7 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
   String? _recordingPath;
   bool _hasText = false;
 
-  final AudioPlayer _voicePlayer = AudioPlayer();
+  AudioPlayer? _voicePlayer;
   int? _playingVoiceMsgId;
   bool _voicePlaying = false;
   Duration _voicePos = Duration.zero;
@@ -100,24 +100,6 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       final has = _textController.text.trim().isNotEmpty;
       if (has != _hasText && mounted) setState(() => _hasText = has);
       _onTypingChanged(has);
-    });
-    _voicePosSub = _voicePlayer.positionStream.listen((pos) {
-      if (mounted) setState(() => _voicePos = pos);
-    });
-    _voiceDurSub = _voicePlayer.durationStream.listen((dur) {
-      if (mounted && dur != null) setState(() => _voiceDur = dur);
-    });
-    _voiceStateSub = _voicePlayer.playerStateStream.listen((state) {
-      if (!mounted) return;
-      if (state.processingState == ProcessingState.completed) {
-        setState(() {
-          _voicePlaying = false;
-          _voicePos = Duration.zero;
-          _playingVoiceMsgId = null;
-        });
-      } else {
-        setState(() => _voicePlaying = state.playing);
-      }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final p = ref.read(communityChangeNotifierProvider);
@@ -932,6 +914,31 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
     }
   }
 
+  AudioPlayer _ensureVoicePlayer() {
+    if (_voicePlayer != null) return _voicePlayer!;
+    final player = AudioPlayer();
+    _voicePlayer = player;
+    _voicePosSub = player.positionStream.listen((pos) {
+      if (mounted) setState(() => _voicePos = pos);
+    });
+    _voiceDurSub = player.durationStream.listen((dur) {
+      if (mounted && dur != null) setState(() => _voiceDur = dur);
+    });
+    _voiceStateSub = player.playerStateStream.listen((state) {
+      if (!mounted) return;
+      if (state.processingState == ProcessingState.completed) {
+        setState(() {
+          _voicePlaying = false;
+          _voicePos = Duration.zero;
+          _playingVoiceMsgId = null;
+        });
+      } else {
+        setState(() => _voicePlaying = state.playing);
+      }
+    });
+    return player;
+  }
+
   @override
   void dispose() {
     _stopTyping();
@@ -941,7 +948,7 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
     _voiceDurSub?.cancel();
     _voiceStateSub?.cancel();
     _recorder.dispose();
-    _voicePlayer.dispose();
+    _voicePlayer?.dispose();
     try {
       ref.read(communityChangeNotifierProvider).stopPolling();
     } catch (_) {}
@@ -957,7 +964,7 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
         : (_voiceSpeed == 1.5 ? 2.0 : 1.0);
     setState(() => _voiceSpeed = next);
     try {
-      await _voicePlayer.setSpeed(next);
+      await _ensureVoicePlayer().setSpeed(next);
     } catch (_) {}
   }
 
@@ -1255,7 +1262,7 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       }
 
       if (_voicePlaying) {
-        await _voicePlayer.pause();
+        await _voicePlayer?.pause();
       }
 
       final dir = await getTemporaryDirectory();
@@ -1365,8 +1372,9 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       final isAudioMessagePlaying = ref.read(listenTogetherProvider).isPlaying ||
           ref.read(audioPlayerChangeNotifierProvider).isPlaying;
 
+      final voicePlayer = _ensureVoicePlayer();
       if (_playingVoiceMsgId == msg.id && _voicePlaying) {
-        await _voicePlayer.pause();
+        await voicePlayer.pause();
         return;
       }
 
@@ -1384,7 +1392,7 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       }
 
       if (_playingVoiceMsgId == msg.id) {
-        await _voicePlayer.play();
+        await voicePlayer.play();
         return;
       }
       setState(() {
@@ -1392,8 +1400,8 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
         _voicePos = Duration.zero;
         _voiceDur = Duration.zero;
       });
-      await _voicePlayer.setUrl(msg.fileUrl!);
-      await _voicePlayer.play();
+      await voicePlayer.setUrl(msg.fileUrl!);
+      await voicePlayer.play();
     } catch (e) {
       debugPrint('_toggleVoiceNote error: $e');
       if (mounted) {
@@ -1414,12 +1422,12 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
     // Audio message has priority over voice notes: pause any playing voice note if audio message starts
     ref.listen<ListenTogetherNotifier>(listenTogetherProvider, (_, next) {
       if (next.isPlaying && _voicePlaying) {
-        _voicePlayer.pause();
+        _voicePlayer?.pause();
       }
     });
     ref.listen(audioPlayerChangeNotifierProvider, (_, next) {
       if (next.isPlaying && _voicePlaying) {
-        _voicePlayer.pause();
+        _voicePlayer?.pause();
       }
     });
 

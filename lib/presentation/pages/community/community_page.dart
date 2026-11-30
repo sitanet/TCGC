@@ -2529,6 +2529,7 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
         : (room.roomType == 'group' ? Icons.groups_rounded : Icons.lock_rounded);
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () async {
         p.clearRoomUnread(room.id);
         await Navigator.push(
