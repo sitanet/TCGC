@@ -130,10 +130,19 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   int? _restreamId;
   String? _restreamTitle;
   Timer? _restreamHeartbeatTimer;
+  bool _restreamEndedNotice = false;
+  String? _endedRestreamTitle;
 
   bool get isLiveRestream => _isLiveRestream;
   int? get restreamId => _restreamId;
   String? get restreamTitle => _restreamTitle;
+  bool get restreamEndedNotice => _restreamEndedNotice;
+  String? get endedRestreamTitle => _endedRestreamTitle;
+
+  void clearRestreamEndedNotice() {
+    _restreamEndedNotice = false;
+    _endedRestreamTitle = null;
+  }
 
   void _clearRestreamState() {
     _isLiveRestream = false;
@@ -148,12 +157,20 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     _isLiveRestream = true;
     _restreamId = restream.id;
     _restreamTitle = restream.title;
+    _restreamEndedNotice = false;
+    _endedRestreamTitle = null;
 
-    // Send immediate heartbeat & keep alive every 30s while listening
-    RestreamService().sendHeartbeat(restream.id);
-    _restreamHeartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_isLiveRestream && _restreamId != null && _isPlaying) {
-        RestreamService().sendHeartbeat(_restreamId!);
+    // Send immediate heartbeat & keep alive every 20s while listening
+    RestreamService().sendHeartbeatStatus(restream.id);
+    _restreamHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!_isLiveRestream || _restreamId == null) return;
+      final status = await RestreamService().sendHeartbeatStatus(_restreamId!);
+      if (!status.isLive && _isLiveRestream) {
+        final endedTitle = _restreamTitle ?? _currentSermon?.title;
+        await stop();
+        _restreamEndedNotice = true;
+        _endedRestreamTitle = endedTitle;
+        notifyListeners();
       }
     });
 

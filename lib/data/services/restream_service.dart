@@ -106,7 +106,9 @@ class RestreamService {
     return result.info;
   }
 
-  Future<int?> sendHeartbeat(int restreamId) async {
+  Future<({bool isLive, int? listenerCount})> sendHeartbeatStatus(
+    int restreamId,
+  ) async {
     try {
       final clientId = await _getClientId();
       var res = await _api
@@ -121,10 +123,20 @@ class RestreamService {
             })
             .timeout(const Duration(seconds: 8));
       }
+      if (res.statusCode == 404) {
+        return (isLive: false, listenerCount: null);
+      }
       if (res.isSuccess) {
-        return (res.data['listener_count'] as num?)?.toInt();
+        final isLive = res.data['is_live'] != false;
+        final count = (res.data['listener_count'] as num?)?.toInt();
+        return (isLive: isLive, listenerCount: count);
       }
     } catch (_) {}
-    return null;
+    return (isLive: true, listenerCount: null);
+  }
+
+  Future<int?> sendHeartbeat(int restreamId) async {
+    final status = await sendHeartbeatStatus(restreamId);
+    return status.listenerCount;
   }
 }
