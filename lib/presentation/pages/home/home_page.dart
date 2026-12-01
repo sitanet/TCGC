@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/utils/image_cache_manager.dart';
@@ -75,6 +76,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   static AudioRestreamInfo? _staticActiveRestream;
   static bool _staticIsMixlrLive = false;
   static String? _staticMixlrTitle;
+  static String? _staticLiveStreamUrl;
+  static String? _staticLiveSource;
 
   List<Sermon> _sermons = [];
   List<BeginnerCategory> _beginnerCategories = [];
@@ -85,6 +88,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   AudioRestreamInfo? _activeRestream;
   bool _isMixlrLive = false;
   String? _mixlrTitle;
+  String? _liveStreamUrl;
+  String? _liveSource;
   bool _isLoading = true;
   bool _isFabMenuOpen = true;
   late final ScrollController _homeScrollController;
@@ -96,6 +101,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     _activeRestream = _staticActiveRestream;
     _isMixlrLive = _staticIsMixlrLive;
     _mixlrTitle = _staticMixlrTitle;
+    _liveStreamUrl = _staticLiveStreamUrl;
+    _liveSource = _staticLiveSource;
     // 1. Immediately show cached data from memory if previously loaded (instant 0ms)
     if (_staticSermons.isNotEmpty) {
       _sermons = _staticSermons;
@@ -169,6 +176,37 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   Future<void> _loadMixlrLiveStatus() async {
     try {
+      // Check backend /api/livestream/status/ first (supports Self-Hosted Icecast2 + Mixlr)
+      final backendResp = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/livestream/status/'))
+          .timeout(const Duration(seconds: 6));
+      if (backendResp.statusCode == 200) {
+        final data = jsonDecode(backendResp.body) as Map<String, dynamic>;
+        final isLive = data['is_live'] == true;
+        final rawTitle = data['title']?.toString().trim();
+        final title = (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : null;
+        final streamUrl = data['stream_url']?.toString().trim();
+        final source = data['source']?.toString().trim();
+
+        _staticIsMixlrLive = isLive;
+        _staticMixlrTitle = title;
+        _staticLiveStreamUrl = streamUrl;
+        _staticLiveSource = source;
+        if (mounted) {
+          setState(() {
+            _isMixlrLive = isLive;
+            _mixlrTitle = title;
+            _liveStreamUrl = streamUrl;
+            _liveSource = source;
+          });
+        }
+        return;
+      }
+    } catch (e) {
+      debugPrint('Backend livestream status check error: $e');
+    }
+
+    try {
       final resp = await http
           .get(Uri.parse('https://api.mixlr.com/users/dcitygatechurch'))
           .timeout(const Duration(seconds: 6));
@@ -195,10 +233,12 @@ class _HomePageState extends ConsumerState<HomePage> {
       }
       _staticIsMixlrLive = isLive;
       _staticMixlrTitle = title;
+      _staticLiveSource = 'mixlr';
       if (mounted) {
         setState(() {
           _isMixlrLive = isLive;
           _mixlrTitle = title;
+          _liveSource = 'mixlr';
         });
       }
     } catch (e) {
@@ -1231,6 +1271,16 @@ class _HomePageState extends ConsumerState<HomePage> {
     final horizontalPadding = Responsive.horizontalPadding(context);
     void goToStream() {
       HapticFeedback.mediumImpact();
+      if (_liveSource == 'icecast' &&
+          _liveStreamUrl != null &&
+          _liveStreamUrl!.isNotEmpty) {
+        ref.read(audioPlayerChangeNotifierProvider).playLiveStream(
+              _liveStreamUrl!,
+              title: _mixlrTitle ?? 'The CityGate Church Live Broadcast',
+              subtitle: 'The CityGate Church',
+            );
+        return;
+      }
       ref.read(liveStreamSubTabIndexProvider.notifier).state = 0;
       ref.read(mainTabIndexProvider.notifier).state = 2;
     }

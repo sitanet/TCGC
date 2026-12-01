@@ -4,11 +4,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../main.dart';
 import '../../widgets/custom_app_bar.dart';
@@ -41,6 +43,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _streamLiveInitialized = false;
   bool _watchLiveInitialized = false;
 
+  // Native Icecast live audio state (no WebView needed)
+  bool _icecastLive = false;
+  String? _icecastTitle;
+  String? _icecastStreamUrl;
+  int _icecastListeners = 0;
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +63,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
     _tabController.addListener(_onTabChanged);
 
+    _fetchLiveStatus();
+
     // Lazy load: initialize corresponding tab's WebView after frame renders
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (initialSubIndex == 1) {
@@ -63,6 +73,31 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         _initializeStreamLiveWebView();
       }
     });
+  }
+
+  Future<void> _fetchLiveStatus() async {
+    try {
+      final resp = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/livestream/status/'))
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final isLive = data['is_live'] == true && data['source'] == 'icecast';
+        final url = data['stream_url']?.toString().trim();
+        final title = data['title']?.toString().trim();
+        final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
+        if (mounted) {
+          setState(() {
+            _icecastLive = isLive && url != null && url.isNotEmpty;
+            _icecastStreamUrl = url;
+            _icecastTitle = (title != null && title.isNotEmpty)
+                ? title
+                : 'The CityGate Church Live Broadcast';
+            _icecastListeners = listeners;
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   void _onTabChanged() {
@@ -567,12 +602,14 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 controller: _tabController,
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
-                  _buildStageView(
-                    context: context,
-                    controller: _webViewController,
-                    isLoading: _isStreamLiveLoading,
-                    isDark: isDark,
-                  ),
+                  _icecastLive && _icecastStreamUrl != null
+                      ? _buildNativeIcecastPlayer(isDark)
+                      : _buildStageView(
+                          context: context,
+                          controller: _webViewController,
+                          isLoading: _isStreamLiveLoading,
+                          isDark: isDark,
+                        ),
                   _buildStageView(
                     context: context,
                     controller: _watchLiveController,
@@ -745,6 +782,160 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildNativeIcecastPlayer(bool isDark) {
+    final audioProvider = ref.watch(audioPlayerChangeNotifierProvider);
+    final isPlayingThis = audioProvider.isLiveStream && audioProvider.isPlaying;
+    final isLoadingThis = audioProvider.isLiveStream && audioProvider.isLoading;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isDark
+                  ? const [Color(0xFF23181A), Color(0xFF141114)]
+                  : const [Color(0xFF231618), Color(0xFF141118)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: Colors.redAccent.withValues(alpha: 0.6),
+              width: 1.4,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.25),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.podcasts_rounded, size: 14, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Text(
+                      _icecastListeners > 0
+                          ? 'ON AIR • $_icecastListeners LISTENING'
+                          : 'ON AIR • LIVE RADIO',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.primaryGold.withValues(alpha: 0.16),
+                  border: Border.all(
+                    color: AppColors.primaryGold.withValues(alpha: 0.55),
+                    width: 2,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.radio_rounded,
+                  size: 46,
+                  color: AppColors.primaryGold,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                _icecastTitle ?? 'The CityGate Church Live Broadcast',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The CityGate Church',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 13.5,
+                ),
+              ),
+              const SizedBox(height: 26),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: isLoadingThis
+                      ? null
+                      : () async {
+                          HapticFeedback.mediumImpact();
+                          if (isPlayingThis) {
+                            await audioProvider.stopLiveStream();
+                          } else {
+                            await audioProvider.playLiveStream(
+                              _icecastStreamUrl!,
+                              title: _icecastTitle ?? 'The CityGate Church Live Broadcast',
+                              subtitle: 'The CityGate Church',
+                            );
+                          }
+                        },
+                  icon: isLoadingThis
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.black,
+                          ),
+                        )
+                      : Icon(
+                          isPlayingThis ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                          size: 26,
+                          color: Colors.black,
+                        ),
+                  label: Text(
+                    isLoadingThis
+                        ? 'Connecting...'
+                        : (isPlayingThis ? 'Stop Listening' : 'Listen Live'),
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryGold,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
