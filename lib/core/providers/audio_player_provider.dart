@@ -571,9 +571,13 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
       final mediaItem = MediaItem(
         id: sermon.id,
-        title: sermon.title,
-        artist: sermon.speaker ?? 'TCGC',
-        album: sermon.categoryName.isNotEmpty ? sermon.categoryName : 'Messages',
+        title: _isLiveRestream ? (_restreamTitle ?? sermon.title) : sermon.title,
+        artist: _isLiveRestream
+            ? 'The CityGate Church'
+            : (sermon.speaker ?? 'TCGC'),
+        album: _isLiveRestream
+            ? 'Live Rebroadcast'
+            : (sermon.categoryName.isNotEmpty ? sermon.categoryName : 'Messages'),
         artUri: sermon.imageUrl != null ? Uri.parse(sermon.imageUrl!) : null,
       );
 
@@ -830,9 +834,13 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
       final mediaItem = MediaItem(
         id: sermon.id,
-        title: sermon.title,
-        artist: sermon.speaker ?? 'TCGC',
-        album: sermon.categoryName.isNotEmpty ? sermon.categoryName : 'Messages',
+        title: _isLiveRestream ? (_restreamTitle ?? sermon.title) : sermon.title,
+        artist: _isLiveRestream
+            ? 'The CityGate Church'
+            : (sermon.speaker ?? 'TCGC'),
+        album: _isLiveRestream
+            ? 'Live Rebroadcast'
+            : (sermon.categoryName.isNotEmpty ? sermon.categoryName : 'Messages'),
         artUri: sermon.imageUrl != null ? Uri.parse(sermon.imageUrl!) : null,
       );
 
