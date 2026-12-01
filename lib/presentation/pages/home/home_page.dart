@@ -231,12 +231,14 @@ class _HomePageState extends ConsumerState<HomePage> {
         return true;
       }
 
-      // Load sermons and beginner categories from local database / disk cache
-      final allSermons = await _dataService.getMessages(
-        forceRefresh: forceRefresh,
-      );
+      // Load sermons and beginner categories in parallel
+      final results = await Future.wait([
+        _dataService.getMessages(forceRefresh: forceRefresh),
+        _dataService.getBeginnerCategories(forceRefresh: forceRefresh),
+      ]);
+      final allSermons = results[0] as List<Sermon>;
       final sermons = allSermons.where(canAccessSermon).toList();
-      final beginnerCats = await _dataService.getBeginnerCategories(forceRefresh: forceRefresh);
+      final beginnerCats = results[1] as List<BeginnerCategory>;
 
       // If no custom beginner categories are returned from API, automatically group existing sermons into categories
       List<BeginnerCategory> resolvedCategories = beginnerCats;
@@ -304,9 +306,13 @@ class _HomePageState extends ConsumerState<HomePage> {
         return true;
       }
 
-      // 1. Fetch fresh messages and beginner categories from server
-      final freshSermonsRaw = await _dataService.getMessages(forceRefresh: true);
-      final freshBeginnerCats = await _dataService.getBeginnerCategories(forceRefresh: true);
+      // 1. Fetch fresh messages and beginner categories from server in parallel
+      final freshResults = await Future.wait([
+        _dataService.getMessages(forceRefresh: true),
+        _dataService.getBeginnerCategories(forceRefresh: true),
+      ]);
+      final freshSermonsRaw = freshResults[0] as List<Sermon>;
+      final freshBeginnerCats = freshResults[1] as List<BeginnerCategory>;
 
       // Also refresh categories and transcripts in background so newest items are ready immediately
       unawaited(_dataService.getMessageCategories(forceRefresh: true));
