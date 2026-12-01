@@ -268,6 +268,19 @@ class _HomePageState extends ConsumerState<HomePage> {
         });
         _staticSermons = sermons;
         _staticBeginnerCategories = resolvedCategories;
+        for (final cat in resolvedCategories.take(8)) {
+          final imgUrl = cat.imageUrl ??
+              (cat.sermons.isNotEmpty ? cat.sermons.first.imageUrl : null);
+          if (imgUrl != null && imgUrl.startsWith('http')) {
+            precacheImage(
+              CachedNetworkImageProvider(
+                imgUrl,
+                cacheManager: CustomImageCacheManager.instance,
+              ),
+              context,
+            );
+          }
+        }
       }
 
       // Load events, recommended, trending, songs and recently played in parallel (offline-first)
@@ -348,6 +361,19 @@ class _HomePageState extends ConsumerState<HomePage> {
         });
         _staticSermons = sermons;
         _staticBeginnerCategories = resolvedCategories;
+        for (final cat in resolvedCategories.take(8)) {
+          final imgUrl = cat.imageUrl ??
+              (cat.sermons.isNotEmpty ? cat.sermons.first.imageUrl : null);
+          if (imgUrl != null && imgUrl.startsWith('http')) {
+            precacheImage(
+              CachedNetworkImageProvider(
+                imgUrl,
+                cacheManager: CustomImageCacheManager.instance,
+              ),
+              context,
+            );
+          }
+        }
       }
 
       // Also refresh events and recommended
@@ -2098,6 +2124,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         width: double.infinity,
         height: double.infinity,
         memCacheWidth: 300,
+        maxWidthDiskCache: 400,
         useOldImageOnUrlChange: true,
         fadeInDuration: Duration.zero,
         fadeOutDuration: Duration.zero,
