@@ -163,7 +163,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Send immediate heartbeat & keep alive every 20s while listening
     RestreamService().sendHeartbeatStatus(restream.id);
     _restreamHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
-      if (!_isLiveRestream || _restreamId == null) return;
+      if (!_isLiveRestream || _restreamId == null || !_isPlaying) return;
       final status = await RestreamService().sendHeartbeatStatus(_restreamId!);
       if (!status.isLive && _isLiveRestream) {
         final endedTitle = _restreamTitle ?? _currentSermon?.title;
