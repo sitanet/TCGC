@@ -98,6 +98,12 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
       if (shouldShow != _showScrollToBottom && mounted) {
         setState(() => _showScrollToBottom = shouldShow);
       }
+      if (_scrollController.position.pixels <= 60) {
+        final cp = ref.read(communityChangeNotifierProvider);
+        if (cp.hasMoreMessages && !cp.isLoadingOlder) {
+          cp.fetchOlderMessages(widget.room.id);
+        }
+      }
     });
     _textController.addListener(() {
       final raw = _textController.text;
@@ -1817,6 +1823,29 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
                                     !_isSameDay(displayMessages[i - 1].createdAt, msg.createdAt);
                                 return Column(
                                   children: [
+                                    if (i == 0 && p.hasMoreMessages && _chatSearchQuery.isEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 10),
+                                        child: Center(
+                                          child: p.isLoadingOlder
+                                              ? const SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    color: AppColors.primaryGold,
+                                                  ),
+                                                )
+                                              : TextButton.icon(
+                                                  onPressed: () => p.fetchOlderMessages(widget.room.id),
+                                                  icon: const Icon(Icons.history_rounded, size: 16, color: AppColors.primaryGold),
+                                                  label: const Text(
+                                                    'Load older messages',
+                                                    style: TextStyle(fontSize: 12, color: AppColors.primaryGold),
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
                                     if (showDate) _buildDateDivider(msg.createdAt, isDark),
                                     _buildMessageBubble(context, isDark, msg, isMe, showAvatar, me?.id),
                                   ],

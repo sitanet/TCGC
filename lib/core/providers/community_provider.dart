@@ -245,9 +245,14 @@ class CommunityProvider extends ChangeNotifier {
   List<String> _recordingUsers = [];
   int? _currentRoomId = 0;
   final Map<int, List<ChatMessage>> _roomMessagesCache = {};
+  final Map<int, bool> _hasMoreByRoom = {};
   int _messagesFetchVersion = 0;
   bool _isLoading = false;
+  bool _isLoadingOlder = false;
   bool _isSending = false;
+
+  bool get hasMoreMessages => _hasMoreByRoom[_currentRoomId] ?? true;
+  bool get isLoadingOlder => _isLoadingOlder;
   String? _error;
   bool _hasAccess = true; // assume true until backend says otherwise
   bool _authExpired = false;
@@ -702,10 +707,26 @@ class CommunityProvider extends ChangeNotifier {
           fetchVersion == _messagesFetchVersion) {
         final list = res.data['messages'] as List? ?? [];
         final serverMsgs = list.map((e) => ChatMessage.fromJson(e)).toList();
-        _roomMessagesCache[roomId] = List<ChatMessage>.from(serverMsgs);
+        if (serverMsgs.length < 50 && _messages.length <= 50) {
+          _hasMoreByRoom[roomId] = false;
+        } else {
+          _hasMoreByRoom.putIfAbsent(roomId, () => true);
+        }
+
+        // Preserve any older messages already loaded via pagination
+        final oldestServerId = serverMsgs.isNotEmpty ? serverMsgs.first.id : null;
+        final serverIds = serverMsgs.map((m) => m.id).toSet();
+        final olderKept = oldestServerId == null
+            ? const <ChatMessage>[]
+            : _messages
+                .where((m) => m.id > 0 && m.id < oldestServerId && !serverIds.contains(m.id))
+                .toList();
+
         // Preserve any optimistic (in-flight) messages not yet confirmed by the server
         final pendingOptimistic = _messages.where((m) => m.id < 0).toList();
-        _messages = [...serverMsgs, ...pendingOptimistic];
+        final merged = [...olderKept, ...serverMsgs, ...pendingOptimistic];
+        _roomMessagesCache[roomId] = [...olderKept, ...serverMsgs];
+        _messages = merged;
         if (res.data.containsKey('typing_users')) {
           _updateTypingUsersFromRaw(res.data['typing_users']);
         }
@@ -714,6 +735,44 @@ class CommunityProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('fetchMessages: $e');
     }
+  }
+
+  Future<int> fetchOlderMessages(int roomId) async {
+    if (_isLoadingOlder || !(_hasMoreByRoom[roomId] ?? true)) return 0;
+    final confirmedIds = _messages.where((m) => m.id > 0).map((m) => m.id);
+    if (confirmedIds.isEmpty) return 0;
+    final oldestId = confirmedIds.reduce((a, b) => a < b ? a : b);
+
+    _isLoadingOlder = true;
+    notifyListeners();
+    try {
+      final res = await _api.get(
+        '${ApiConstants.communityMessages(roomId)}?before_id=$oldestId&limit=50',
+      );
+      if (res.isSuccess && _currentRoomId == roomId) {
+        final list = res.data['messages'] as List? ?? [];
+        final olderMsgs = list.map((e) => ChatMessage.fromJson(e)).toList();
+        if (olderMsgs.length < 50) {
+          _hasMoreByRoom[roomId] = false;
+        }
+        if (olderMsgs.isNotEmpty) {
+          final existingIds = _messages.map((m) => m.id).toSet();
+          final uniqueOlder = olderMsgs.where((m) => !existingIds.contains(m.id)).toList();
+          if (uniqueOlder.isNotEmpty) {
+            _messages = [...uniqueOlder, ..._messages];
+            _roomMessagesCache[roomId] = _messages.where((m) => m.id > 0).toList();
+          }
+          _isLoadingOlder = false;
+          notifyListeners();
+          return uniqueOlder.length;
+        }
+      }
+    } catch (e) {
+      debugPrint('fetchOlderMessages: $e');
+    }
+    _isLoadingOlder = false;
+    notifyListeners();
+    return 0;
   }
 
   void _updateTypingUsersFromRaw(dynamic raw) {
