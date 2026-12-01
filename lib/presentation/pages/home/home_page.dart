@@ -1456,19 +1456,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      if (restream.sermon.speaker != null &&
-                          restream.sermon.speaker!.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          restream.sermon.speaker!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.72),
-                            fontSize: 12,
-                          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'The CityGate Church',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 12,
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
