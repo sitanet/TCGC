@@ -54,11 +54,12 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       final body = message.data['body'] ?? message.data['description'] ?? message.data['message'] ?? '';
       
       const androidDetails = AndroidNotificationDetails(
-        'high_importance_channel',
-        'High Importance Notifications',
-        channelDescription: 'This channel is used for important notifications.',
-        importance: Importance.high,
-        priority: Priority.high,
+        'tcgc_heads_up_channel',
+        'Heads-Up Notifications',
+        channelDescription: 'Popup banner notifications for chats, live alerts, and updates.',
+        importance: Importance.max,
+        priority: Priority.max,
+        visibility: NotificationVisibility.public,
         icon: '@drawable/ic_notification',
         largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
         color: Color(0xFFD4AF37),
@@ -218,13 +219,27 @@ class NotificationService {
       // Request Android 13+ (API 33+) notification runtime permission
       await androidPlugin?.requestNotificationsPermission();
 
-      // Create multiple channels for different notification types
+      // Primary heads-up channel (Importance.max pops down like WhatsApp)
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          'tcgc_heads_up_channel',
+          'Heads-Up Notifications',
+          description: 'Popup banner notifications for chats, live alerts, and updates.',
+          importance: Importance.max,
+          enableVibration: true,
+          playSound: true,
+          showBadge: true,
+          ledColor: Color(0xFFD4AF37),
+        ),
+      );
+
+      // Legacy channel kept for compatibility
       await androidPlugin?.createNotificationChannel(
         const AndroidNotificationChannel(
           'high_importance_channel',
           'High Importance Notifications',
           description: 'This channel is used for important notifications.',
-          importance: Importance.high,
+          importance: Importance.max,
           enableVibration: true,
           playSound: true,
         ),
@@ -410,8 +425,9 @@ class NotificationService {
             channelConfig.channelId,
             channelConfig.channelName,
             channelDescription: channelConfig.description,
-            importance: Importance.high,
-            priority: Priority.high,
+            importance: Importance.max,
+            priority: Priority.max,
+            visibility: NotificationVisibility.public,
             icon: '@drawable/ic_notification',
             largeIcon: largeIconPath != null
                 ? FilePathAndroidBitmap(largeIconPath)
@@ -555,8 +571,8 @@ class NotificationService {
       case 'new_teens_content':
       case 'teens':
         return _NotificationChannelConfig(
-          channelId: 'high_importance_channel',
-          channelName: 'Teens Content',
+          channelId: 'tcgc_heads_up_channel',
+          channelName: 'Heads-Up Notifications',
           description: 'New teens content available',
           color: const Color(0xFFFF7043), // Orange
           summaryText: '<font color="#FF7043">Teens Content</font>',
@@ -570,11 +586,12 @@ class NotificationService {
           summaryText: '<font color="#D4AF37">Wallet</font>',
         );
       case 'community_message':
+      case 'community_listen_host':
       case 'dm_message':
       case 'member_listening':
         return _NotificationChannelConfig(
-          channelId: 'high_importance_channel',
-          channelName: 'High Importance Notifications',
+          channelId: 'tcgc_heads_up_channel',
+          channelName: 'Heads-Up Notifications',
           description: 'Community & direct message notifications',
           color: const Color(0xFFD4AF37), // Gold
           summaryText: '<font color="#D4AF37">Community Chat</font>',
@@ -582,8 +599,8 @@ class NotificationService {
       case 'support_message':
       case 'contact_reply':
         return _NotificationChannelConfig(
-          channelId: 'high_importance_channel',
-          channelName: 'High Importance Notifications',
+          channelId: 'tcgc_heads_up_channel',
+          channelName: 'Heads-Up Notifications',
           description: 'Support & Contact Us replies',
           color: const Color(0xFFD4AF37), // Gold
           summaryText: '<font color="#D4AF37">Support Reply</font>',
@@ -600,8 +617,8 @@ class NotificationService {
         );
       default:
         return _NotificationChannelConfig(
-          channelId: 'high_importance_channel',
-          channelName: 'High Importance Notifications',
+          channelId: 'tcgc_heads_up_channel',
+          channelName: 'Heads-Up Notifications',
           description: 'Important notification',
           color: const Color(0xFFD4AF37), // Gold
           summaryText: '<font color="#D4AF37">TCGC</font>',
@@ -842,12 +859,13 @@ class NotificationService {
       body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'high_importance_channel',
-          'High Importance Notifications',
+          'tcgc_heads_up_channel',
+          'Heads-Up Notifications',
           channelDescription:
-              'This channel is used for important notifications.',
-          importance: Importance.high,
-          priority: Priority.high,
+              'Popup banner notifications for chats, live alerts, and updates.',
+          importance: Importance.max,
+          priority: Priority.max,
+          visibility: NotificationVisibility.public,
         ),
         iOS: DarwinNotificationDetails(
           presentAlert: true,
