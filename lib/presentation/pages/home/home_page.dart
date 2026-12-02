@@ -1276,8 +1276,8 @@ class _HomePageState extends ConsumerState<HomePage> {
           _liveStreamUrl!.isNotEmpty) {
         ref.read(audioPlayerChangeNotifierProvider).playLiveStream(
               _liveStreamUrl!,
-              title: _mixlrTitle ?? 'The CityGate Church Live Broadcast',
-              subtitle: 'The CityGate Church',
+              title: _mixlrTitle ?? 'Citygate Radio',
+              subtitle: 'Citygate Radio',
             );
         return;
       }
@@ -1345,14 +1345,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                           color: Colors.redAccent,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.circle, size: 7, color: Colors.white),
-                            SizedBox(width: 5),
+                            const Icon(Icons.circle, size: 7, color: Colors.white),
+                            const SizedBox(width: 5),
                             Text(
-                              'LIVE MEETING NOW',
-                              style: TextStyle(
+                              _liveSource == 'icecast'
+                                  ? 'CITYGATE RADIO • LIVE'
+                                  : 'LIVE MEETING NOW',
+                              style: const TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.6,
@@ -1364,7 +1366,10 @@ class _HomePageState extends ConsumerState<HomePage> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        _mixlrTitle ?? 'The CityGate Church Live Broadcast',
+                        _mixlrTitle ??
+                            (_liveSource == 'icecast'
+                                ? 'Citygate Radio'
+                                : 'The CityGate Church Live Broadcast'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

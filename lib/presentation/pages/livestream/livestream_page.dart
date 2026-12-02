@@ -92,7 +92,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             _icecastStreamUrl = url;
             _icecastTitle = (title != null && title.isNotEmpty)
                 ? title
-                : 'The CityGate Church Live Broadcast';
+                : 'Citygate Radio';
             _icecastListeners = listeners;
           });
         }
@@ -835,7 +835,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     Text(
                       _icecastListeners > 0
                           ? 'ON AIR • $_icecastListeners LISTENING'
-                          : 'ON AIR • LIVE RADIO',
+                          : 'ON AIR • CITYGATE RADIO',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 11,
@@ -866,7 +866,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               ),
               const SizedBox(height: 20),
               Text(
-                _icecastTitle ?? 'The CityGate Church Live Broadcast',
+                _icecastTitle ?? 'Citygate Radio',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white,
@@ -876,7 +876,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               ),
               const SizedBox(height: 6),
               Text(
-                'The CityGate Church',
+                'Citygate Radio',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.72),
                   fontSize: 13.5,
@@ -896,8 +896,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                           } else {
                             await audioProvider.playLiveStream(
                               _icecastStreamUrl!,
-                              title: _icecastTitle ?? 'The CityGate Church Live Broadcast',
-                              subtitle: 'The CityGate Church',
+                              title: _icecastTitle ?? 'Citygate Radio',
+                              subtitle: 'Citygate Radio',
                             );
                           }
                         },
