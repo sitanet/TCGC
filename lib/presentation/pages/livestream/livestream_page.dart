@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -38,16 +40,17 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   static const String _watchLiveWebUrl =
       'https://thecitygatechurch.org/watch-live/';
 
-  bool _isStreamLiveLoading = true;
   bool _isWatchLiveLoading = true;
   bool _streamLiveInitialized = false;
   bool _watchLiveInitialized = false;
 
-  // Native Icecast live audio state (no WebView needed)
+  // Native Citygate Radio state (no WebView needed)
   bool _icecastLive = false;
+  bool _isCheckingStatus = true;
   String? _icecastTitle;
   String? _icecastStreamUrl;
   int _icecastListeners = 0;
+  Timer? _statusPollTimer;
 
   @override
   void initState() {
@@ -64,25 +67,30 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     _tabController.addListener(_onTabChanged);
 
     _fetchLiveStatus();
+    _statusPollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _fetchLiveStatus(silent: true),
+    );
 
-    // Lazy load: initialize corresponding tab's WebView after frame renders
+    // Lazy load Watch Live WebView only if video tab is selected
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (initialSubIndex == 1) {
         _initializeWatchLiveWebView();
-      } else {
-        _initializeStreamLiveWebView();
       }
     });
   }
 
-  Future<void> _fetchLiveStatus() async {
+  Future<void> _fetchLiveStatus({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() => _isCheckingStatus = true);
+    }
     try {
       final resp = await http
           .get(Uri.parse('${ApiConstants.baseUrl}/livestream/status/'))
           .timeout(const Duration(seconds: 6));
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
-        final isLive = data['is_live'] == true && data['source'] == 'icecast';
+        final isLive = data['is_live'] == true;
         final url = data['stream_url']?.toString().trim();
         final title = data['title']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
@@ -94,10 +102,15 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 ? title
                 : 'Citygate Radio';
             _icecastListeners = listeners;
+            _isCheckingStatus = false;
           });
+          return;
         }
       }
     } catch (_) {}
+    if (mounted) {
+      setState(() => _isCheckingStatus = false);
+    }
   }
 
   void _onTabChanged() {
@@ -111,13 +124,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       if (currentSermon?.id == 'livestream') {
         ref.read(audioPlayerChangeNotifierProvider).pause();
       }
-    }
-
-    // Lazy load WebView when tab is selected
-    if (_tabController.index == 0 && !_streamLiveInitialized) {
-      _initializeStreamLiveWebView();
-    } else if (_tabController.index == 1 && !_watchLiveInitialized) {
-      _initializeWatchLiveWebView();
+      if (!_watchLiveInitialized) {
+        _initializeWatchLiveWebView();
+      }
     }
   }
 
@@ -413,18 +422,14 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (url) {
-            if (mounted) setState(() => _isStreamLiveLoading = true);
             _injectAudioStyleCleaner();
             _injectStreamBridge();
           },
           onPageFinished: (url) {
             _injectAudioStyleCleaner();
             _injectStreamBridge();
-            if (mounted) setState(() => _isStreamLiveLoading = false);
           },
-          onWebResourceError: (error) {
-            if (mounted) setState(() => _isStreamLiveLoading = false);
-          },
+          onWebResourceError: (error) {},
           onNavigationRequest: (NavigationRequest request) {
             final uri = Uri.tryParse(request.url);
             if (uri == null) return NavigationDecision.navigate;
@@ -494,8 +499,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   Future<void> _handleRefresh() async {
     HapticFeedback.mediumImpact();
     if (_tabController.index == 0) {
-      setState(() => _isStreamLiveLoading = true);
-      await _webViewController?.reload();
+      await _fetchLiveStatus();
     } else {
       setState(() => _isWatchLiveLoading = true);
       await _watchLiveController?.reload();
@@ -532,6 +536,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable();
+    _statusPollTimer?.cancel();
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
 
@@ -602,14 +607,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 controller: _tabController,
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
-                  _icecastLive && _icecastStreamUrl != null
-                      ? _buildNativeIcecastPlayer(isDark)
-                      : _buildStageView(
-                          context: context,
-                          controller: _webViewController,
-                          isLoading: _isStreamLiveLoading,
-                          isDark: isDark,
-                        ),
+                  _buildNativeIcecastPlayer(isDark),
                   _buildStageView(
                     context: context,
                     controller: _watchLiveController,
@@ -791,146 +789,298 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     final isPlayingThis = audioProvider.isLiveStream && audioProvider.isPlaying;
     final isLoadingThis = audioProvider.isLiveStream && audioProvider.isLoading;
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: isDark
-                  ? const [Color(0xFF23181A), Color(0xFF141114)]
-                  : const [Color(0xFF231618), Color(0xFF141118)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: Colors.redAccent.withValues(alpha: 0.6),
-              width: 1.4,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.redAccent,
-                  borderRadius: BorderRadius.circular(20),
+    return RefreshIndicator(
+      onRefresh: _fetchLiveStatus,
+      color: AppColors.primaryGold,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(22, 26, 22, 24),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: _icecastLive
+                      ? const [Color(0xFF281915), Color(0xFF141010)]
+                      : (isDark
+                          ? const [Color(0xFF1C1C22), Color(0xFF121216)]
+                          : const [Color(0xFF1E1A18), Color(0xFF141110)]),
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.podcasts_rounded, size: 14, color: Colors.white),
-                    const SizedBox(width: 6),
-                    Text(
-                      _icecastListeners > 0
-                          ? 'ON AIR • $_icecastListeners LISTENING'
-                          : 'ON AIR • CITYGATE RADIO',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(
+                  color: _icecastLive
+                      ? AppColors.primaryGold.withValues(alpha: 0.55)
+                      : Colors.white.withValues(alpha: 0.14),
+                  width: 1.4,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (_icecastLive ? AppColors.primaryGold : Colors.black)
+                        .withValues(alpha: 0.18),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 13, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: _icecastLive
+                              ? Colors.redAccent
+                              : Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _icecastLive
+                                  ? Icons.podcasts_rounded
+                                  : Icons.radio_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _icecastLive
+                                  ? (_icecastListeners > 0
+                                      ? 'ON AIR • $_icecastListeners LISTENING'
+                                      : 'ON AIR • CITYGATE RADIO')
+                                  : (_isCheckingStatus
+                                      ? 'CHECKING STUDIO...'
+                                      : 'OFF AIR • STANDBY'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.7,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 26),
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        width: 132,
+                        height: 132,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              AppColors.primaryGold.withValues(
+                                  alpha: isPlayingThis ? 0.28 : 0.12),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 102,
+                        height: 102,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            colors: [
+                              AppColors.primaryGold.withValues(alpha: 0.26),
+                              AppColors.primaryGold.withValues(alpha: 0.08),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          border: Border.all(
+                            color: AppColors.primaryGold.withValues(
+                                alpha: _icecastLive ? 0.8 : 0.35),
+                            width: 2,
+                          ),
+                        ),
+                        child: Icon(
+                          isPlayingThis
+                              ? Icons.graphic_eq_rounded
+                              : Icons.radio_rounded,
+                          size: 48,
+                          color: AppColors.primaryGold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    _icecastLive
+                        ? (_icecastTitle ?? 'Citygate Radio')
+                        : 'Citygate Radio',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _icecastLive
+                        ? 'Citygate Radio • The CityGate Church'
+                        : 'No live broadcast right now — pull down to check again',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: ElevatedButton.icon(
+                      onPressed: isLoadingThis
+                          ? null
+                          : () async {
+                              HapticFeedback.mediumImpact();
+                              if (!_icecastLive || _icecastStreamUrl == null) {
+                                await _fetchLiveStatus();
+                                return;
+                              }
+                              if (isPlayingThis) {
+                                await audioProvider.stopLiveStream();
+                              } else {
+                                await audioProvider.playLiveStream(
+                                  _icecastStreamUrl!,
+                                  title: _icecastTitle ?? 'Citygate Radio',
+                                  subtitle: 'Citygate Radio',
+                                );
+                              }
+                            },
+                      icon: isLoadingThis || _isCheckingStatus
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: Colors.black,
+                              ),
+                            )
+                          : Icon(
+                              !_icecastLive
+                                  ? Icons.refresh_rounded
+                                  : (isPlayingThis
+                                      ? Icons.stop_rounded
+                                      : Icons.play_arrow_rounded),
+                              size: 26,
+                              color: Colors.black,
+                            ),
+                      label: Text(
+                        _isCheckingStatus
+                            ? 'Checking Status...'
+                            : (!_icecastLive
+                                ? 'Check Broadcast Status'
+                                : (isLoadingThis
+                                    ? 'Connecting...'
+                                    : (isPlayingThis
+                                        ? 'Stop Listening'
+                                        : 'Listen Live'))),
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryGold,
+                        elevation: 4,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 22),
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.primaryGold.withValues(alpha: 0.16),
-                  border: Border.all(
-                    color: AppColors.primaryGold.withValues(alpha: 0.55),
-                    width: 2,
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildRadioQuickAction(
+                    isDark: isDark,
+                    icon: Icons.share_rounded,
+                    label: 'Share Radio',
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      Share.share(
+                        '📻 Tune in live to Citygate Radio (The CityGate Church)!\n\nListen here: https://tcgc.thecitygatechurch.org/live-stream/live',
+                        subject: 'Citygate Radio Live',
+                      );
+                    },
                   ),
                 ),
-                child: const Icon(
-                  Icons.radio_rounded,
-                  size: 46,
-                  color: AppColors.primaryGold,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _buildRadioQuickAction(
+                    isDark: isDark,
+                    icon: Icons.library_music_rounded,
+                    label: 'Past Messages',
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      ref.read(mainTabIndexProvider.notifier).state = 1;
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRadioQuickAction({
+    required bool isDark,
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isDark ? const Color(0xFF1D1D22) : const Color(0xFFF6F4EF),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.primaryGold.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: AppColors.primaryGold),
+              const SizedBox(width: 8),
               Text(
-                _icecastTitle ?? 'Citygate Radio',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Citygate Radio',
+                label,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.72),
                   fontSize: 13.5,
-                ),
-              ),
-              const SizedBox(height: 26),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton.icon(
-                  onPressed: isLoadingThis
-                      ? null
-                      : () async {
-                          HapticFeedback.mediumImpact();
-                          if (isPlayingThis) {
-                            await audioProvider.stopLiveStream();
-                          } else {
-                            await audioProvider.playLiveStream(
-                              _icecastStreamUrl!,
-                              title: _icecastTitle ?? 'Citygate Radio',
-                              subtitle: 'Citygate Radio',
-                            );
-                          }
-                        },
-                  icon: isLoadingThis
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: Colors.black,
-                          ),
-                        )
-                      : Icon(
-                          isPlayingThis ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                          size: 26,
-                          color: Colors.black,
-                        ),
-                  label: Text(
-                    isLoadingThis
-                        ? 'Connecting...'
-                        : (isPlayingThis ? 'Stop Listening' : 'Listen Live'),
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryGold,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : Colors.black87,
                 ),
               ),
             ],
