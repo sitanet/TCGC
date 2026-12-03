@@ -78,6 +78,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   static String? _staticMixlrTitle;
   static String? _staticLiveStreamUrl;
   static String? _staticLiveSource;
+  static int _staticLiveListeners = 0;
 
   List<Sermon> _sermons = [];
   List<BeginnerCategory> _beginnerCategories = [];
@@ -90,6 +91,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   String? _mixlrTitle;
   String? _liveStreamUrl;
   String? _liveSource;
+  int _liveListenerCount = 0;
   bool _isLoading = true;
   bool _isFabMenuOpen = true;
   late final ScrollController _homeScrollController;
@@ -103,6 +105,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     _mixlrTitle = _staticMixlrTitle;
     _liveStreamUrl = _staticLiveStreamUrl;
     _liveSource = _staticLiveSource;
+    _liveListenerCount = _staticLiveListeners;
     // 1. Immediately show cached data from memory if previously loaded (instant 0ms)
     if (_staticSermons.isNotEmpty) {
       _sermons = _staticSermons;
@@ -187,17 +190,20 @@ class _HomePageState extends ConsumerState<HomePage> {
         final title = (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : null;
         final streamUrl = data['stream_url']?.toString().trim();
         final source = data['source']?.toString().trim();
+        final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
 
         _staticIsMixlrLive = isLive;
         _staticMixlrTitle = title;
         _staticLiveStreamUrl = streamUrl;
         _staticLiveSource = source;
+        _staticLiveListeners = listeners;
         if (mounted) {
           setState(() {
             _isMixlrLive = isLive;
             _mixlrTitle = title;
             _liveStreamUrl = streamUrl;
             _liveSource = source;
+            _liveListenerCount = listeners;
           });
         }
         return;
@@ -1271,18 +1277,20 @@ class _HomePageState extends ConsumerState<HomePage> {
     final horizontalPadding = Responsive.horizontalPadding(context);
     void goToStream() {
       HapticFeedback.mediumImpact();
+      ref.read(liveStreamSubTabIndexProvider.notifier).state = 0;
+      ref.read(mainTabIndexProvider.notifier).state = 2;
       if (_liveSource == 'icecast' &&
           _liveStreamUrl != null &&
           _liveStreamUrl!.isNotEmpty) {
-        ref.read(audioPlayerChangeNotifierProvider).playLiveStream(
-              _liveStreamUrl!,
-              title: _mixlrTitle ?? 'Citygate Radio',
-              subtitle: 'Citygate Radio',
-            );
-        return;
+        final audioProvider = ref.read(audioPlayerChangeNotifierProvider);
+        if (!audioProvider.isLiveStream || !audioProvider.isPlaying) {
+          audioProvider.playLiveStream(
+            _liveStreamUrl!,
+            title: _mixlrTitle ?? 'Citygate Radio',
+            subtitle: 'Citygate Radio',
+          );
+        }
       }
-      ref.read(liveStreamSubTabIndexProvider.notifier).state = 0;
-      ref.read(mainTabIndexProvider.notifier).state = 2;
     }
 
     return Padding(
@@ -1338,31 +1346,45 @@ class _HomePageState extends ConsumerState<HomePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.redAccent,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.circle, size: 7, color: Colors.white),
-                            const SizedBox(width: 5),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.circle, size: 7, color: Colors.white),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _liveSource == 'icecast'
+                                      ? 'CITYGATE RADIO • LIVE'
+                                      : 'LIVE MEETING NOW',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.6,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_liveListenerCount > 0) ...[
+                            const SizedBox(width: 8),
                             Text(
-                              _liveSource == 'icecast'
-                                  ? 'CITYGATE RADIO • LIVE'
-                                  : 'LIVE MEETING NOW',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
-                                color: Colors.white,
+                              '$_liveListenerCount listening',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.68),
+                                fontSize: 11,
                               ),
                             ),
                           ],
-                        ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -1380,7 +1402,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Tap to join the live stream',
+                        'The CityGate Church • Tap to open Citygate Radio',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.5,
                           color: Colors.white.withValues(alpha: 0.72),
@@ -1403,9 +1427,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                       borderRadius: BorderRadius.circular(22),
                     ),
                   ),
-                  child: const Text(
-                    'Join Live',
-                    style: TextStyle(
+                  child: Text(
+                    _liveSource == 'icecast' ? 'Listen Live' : 'Join Live',
+                    style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w800,
                     ),
