@@ -12,6 +12,7 @@ import '../../../core/providers/audio_player_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../main.dart';
 import '../../widgets/custom_app_bar.dart';
+import '../auth/auth_flow_page.dart';
 
 class _FloatingRadioReaction {
   final int id;
@@ -45,6 +46,13 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   int _listenerCount = 0;
   Timer? _statusPollTimer;
 
+  // Live Radio Chat & Interactive People state
+  final TextEditingController _chatController = TextEditingController();
+  bool _showLiveChat = true;
+  bool _showAllPeople = false;
+  int? _chatRoomId;
+  bool _chatSending = false;
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +69,57 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       const Duration(seconds: 15),
       (_) => _fetchLiveStatus(silent: true),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initLiveChat());
+  }
+
+  Future<void> _initLiveChat() async {
+    if (!mounted) return;
+    final auth = ref.read(authChangeNotifierProvider);
+    if (!auth.isAuthenticated) return;
+    final community = ref.read(communityChangeNotifierProvider);
+    if (community.rooms.isEmpty) {
+      await community.loadCachedData();
+      if (community.rooms.isEmpty) {
+        await community.fetchRooms();
+      }
+    }
+    if (community.allMembers.isEmpty) {
+      community.fetchAllMembers();
+    }
+    if (!mounted || community.rooms.isEmpty) return;
+    final room = community.rooms.firstWhere(
+      (r) => r.roomType == 'public',
+      orElse: () => community.rooms.first,
+    );
+    setState(() => _chatRoomId = room.id);
+    await community.fetchMessages(room.id);
+    community.startPolling(room.id);
+  }
+
+  Future<void> _sendLiveChatMessage() async {
+    final text = _chatController.text.trim();
+    final roomId = _chatRoomId;
+    if (text.isEmpty || roomId == null || _chatSending) return;
+    final auth = ref.read(authChangeNotifierProvider);
+    final me = auth.user;
+    if (!auth.isAuthenticated || me == null) {
+      AuthFlowPage.open(context);
+      return;
+    }
+
+    HapticFeedback.lightImpact();
+    _chatController.clear();
+    setState(() => _chatSending = true);
+    await ref.read(communityChangeNotifierProvider).sendMessage(
+          roomId,
+          text,
+          senderId: int.tryParse(me.id),
+          senderName: me.fullName,
+          senderPhoto: me.photoUrl,
+        );
+    if (mounted) {
+      setState(() => _chatSending = false);
+    }
   }
 
   Future<void> _fetchLiveStatus({bool silent = false}) async {
@@ -131,6 +190,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     WakelockPlus.disable();
     _statusPollTimer?.cancel();
     _pulseController.dispose();
+    _chatController.dispose();
+    if (_chatRoomId != null) {
+      try {
+        ref.read(communityChangeNotifierProvider).stopPolling();
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -198,7 +263,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ),
                   const SizedBox(height: 18),
                   _buildReactionsStrip(isDark),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
+                  _buildInteractiveListenersBar(isDark),
+                  const SizedBox(height: 16),
+                  _buildLiveChatCard(isDark),
+                  const SizedBox(height: 16),
                   Row(
                     children: [
                       Expanded(
@@ -615,6 +684,364 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               );
             }).toList(),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInteractiveListenersBar(bool isDark) {
+    final community = ref.watch(communityChangeNotifierProvider);
+    final activePeople = community.allMembers
+        .where((m) => m.isRestreaming || m.isOnline)
+        .toList();
+    if (activePeople.isEmpty) return const SizedBox.shrink();
+
+    final maxPreview = 6;
+    final hasMany = activePeople.length > maxPreview;
+    final visiblePeople =
+        _showAllPeople ? activePeople : activePeople.take(maxPreview).toList();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF18181D) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppColors.primaryGold.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.people_alt_rounded,
+                  size: 16, color: AppColors.primaryGold),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'FELLOWSHIP ONLINE (${activePeople.length})',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: AppColors.primaryGold.withValues(alpha: 0.95),
+                  ),
+                ),
+              ),
+              if (hasMany)
+                GestureDetector(
+                  onTap: () => setState(() => _showAllPeople = !_showAllPeople),
+                  child: Text(
+                    _showAllPeople
+                        ? 'Show less'
+                        : '+${activePeople.length - maxPreview} more',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryGold,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: visiblePeople.map((m) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGold
+                      .withValues(alpha: isDark ? 0.12 : 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: m.isRestreaming
+                        ? Colors.redAccent.withValues(alpha: 0.55)
+                        : AppColors.primaryGold.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 10,
+                      backgroundColor: AppColors.primaryGold.withValues(alpha: 0.25),
+                      backgroundImage: (m.photoUrl != null && m.photoUrl!.isNotEmpty)
+                          ? NetworkImage(m.photoUrl!)
+                          : null,
+                      child: (m.photoUrl == null || m.photoUrl!.isEmpty)
+                          ? Text(
+                              m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primaryGold,
+                              ),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      m.name.split(' ').first,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: m.isRestreaming
+                            ? Colors.redAccent
+                            : const Color(0xFF22C55E),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveChatCard(bool isDark) {
+    final auth = ref.watch(authChangeNotifierProvider);
+    final community = ref.watch(communityChangeNotifierProvider);
+    final allMsgs = community.messages;
+    // Show only latest 5 messages in compact stream so older ones auto-hide when busy
+    final visibleMsgs = allMsgs.length > 5
+        ? allMsgs.sublist(allMsgs.length - 5)
+        : allMsgs;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF18181D) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppColors.primaryGold.withValues(alpha: 0.22),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.forum_rounded,
+                  size: 16, color: AppColors.primaryGold),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'LIVE FELLOWSHIP CHAT',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: AppColors.primaryGold.withValues(alpha: 0.95),
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => setState(() => _showLiveChat = !_showLiveChat),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: Icon(
+                  _showLiveChat
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 14,
+                  color: AppColors.primaryGold,
+                ),
+                label: Text(
+                  _showLiveChat ? 'Hide' : 'Show (${allMsgs.length})',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryGold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_showLiveChat) ...[
+            const SizedBox(height: 10),
+            if (!auth.isAuthenticated)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: TextButton.icon(
+                    onPressed: () => AuthFlowPage.open(context),
+                    icon: const Icon(Icons.login_rounded,
+                        size: 16, color: AppColors.primaryGold),
+                    label: const Text(
+                      'Sign in to chat live with members',
+                      style: TextStyle(
+                        color: AppColors.primaryGold,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else ...[
+              if (visibleMsgs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Be the first to say Amen or share a word during the broadcast!',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                )
+              else
+                ShaderMask(
+                  shaderCallback: (bounds) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.white, Colors.white],
+                    stops: [0.0, 0.22, 1.0],
+                  ).createShader(bounds),
+                  blendMode: BlendMode.dstIn,
+                  child: Column(
+                    children: visibleMsgs.map((msg) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 7),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 11,
+                              backgroundColor:
+                                  AppColors.primaryGold.withValues(alpha: 0.2),
+                              child: Text(
+                                msg.senderName.isNotEmpty
+                                    ? msg.senderName[0].toUpperCase()
+                                    : '?',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primaryGold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : const Color(0xFFF6F4EF),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: RichText(
+                                  text: TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: '${msg.senderName.split(' ').first}: ',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primaryGold,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: msg.text,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: isDark
+                                              ? Colors.white
+                                              : Colors.black87,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _chatController,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendLiveChatMessage(),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Say Amen or share a thought...',
+                        hintStyle: TextStyle(
+                          fontSize: 13,
+                          color: isDark ? Colors.white38 : Colors.black45,
+                        ),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        filled: true,
+                        fillColor: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : const Color(0xFFF6F4EF),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleAvatar(
+                    radius: 19,
+                    backgroundColor: AppColors.primaryGold,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: _chatSending
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.black,
+                              ),
+                            )
+                          : const Icon(Icons.send_rounded,
+                              size: 18, color: Colors.black),
+                      onPressed: _chatSending ? null : _sendLiveChatMessage,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ],
       ),
     );
