@@ -33,11 +33,14 @@ class LiveStreamPage extends ConsumerStatefulWidget {
 }
 
 class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _pulseController;
+  late final AnimationController _waveController;
   final List<_FloatingRadioReaction> _floatingReactions = [];
   final Random _rng = Random();
   int _reactionSeq = 0;
+  int _waveStyleIndex = 0;
+  Timer? _waveStyleTimer;
 
   bool _isLive = false;
   bool _isCheckingStatus = true;
@@ -70,6 +73,20 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     )..repeat(reverse: true);
+
+    _waveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat();
+
+    _waveStyleTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) {
+        if (mounted) {
+          setState(() => _waveStyleIndex = (_waveStyleIndex + 1) % 4);
+        }
+      },
+    );
 
     _fetchLiveStatus();
     _statusPollTimer = Timer.periodic(
@@ -254,7 +271,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable();
     _statusPollTimer?.cancel();
+    _waveStyleTimer?.cancel();
     _pulseController.dispose();
+    _waveController.dispose();
     _chatController.dispose();
     if (_chatRoomId != null) {
       try {
@@ -408,7 +427,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     required AudioPlayerProvider audioProvider,
   }) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+      width: double.infinity,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: _isLive
@@ -435,8 +454,29 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           ),
         ],
       ),
-      child: Column(
-        children: [
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(27),
+        child: Stack(
+          children: [
+            if (isPlayingThis)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _waveController,
+                    builder: (_, __) => CustomPaint(
+                      painter: _RadioWavePainter(
+                        progress: _waveController.value,
+                        styleIndex: _waveStyleIndex,
+                        ambient: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+              child: Column(
+                children: [
           // Top Status Pill
           AnimatedBuilder(
             animation: _pulseController,
@@ -493,16 +533,50 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           ),
           const SizedBox(height: 26),
 
-          // Pulsing Studio Emblem
+          // Pulsing Studio Emblem with expanding acoustic rings when playing
           AnimatedBuilder(
-            animation: _pulseController,
+            animation: Listenable.merge([_pulseController, _waveController]),
             builder: (_, __) {
               final haloScale = isPlayingThis
                   ? (1.0 + _pulseController.value * 0.14)
                   : (_isLive ? 1.0 + _pulseController.value * 0.06 : 1.0);
+              final ring1 = _waveController.value;
+              final ring2 = (_waveController.value + 0.5) % 1.0;
               return Stack(
                 alignment: Alignment.center,
                 children: [
+                  if (isPlayingThis) ...[
+                    Transform.scale(
+                      scale: 0.95 + ring1 * 0.65,
+                      child: Container(
+                        width: 112,
+                        height: 112,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.primaryGold
+                                .withValues(alpha: (1.0 - ring1) * 0.55),
+                            width: 1.8,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.95 + ring2 * 0.65,
+                      child: Container(
+                        width: 112,
+                        height: 112,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFFFD56B)
+                                .withValues(alpha: (1.0 - ring2) * 0.45),
+                            width: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   Transform.scale(
                     scale: haloScale,
                     child: Container(
@@ -520,32 +594,40 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                       ),
                     ),
                   ),
-                  Container(
-                    width: 112,
-                    height: 112,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [
-                          AppColors.primaryGold.withValues(alpha: 0.28),
-                          AppColors.primaryGold.withValues(alpha: 0.08),
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                  GestureDetector(
+                    onTap: isPlayingThis
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _waveStyleIndex = (_waveStyleIndex + 1) % 4);
+                          }
+                        : null,
+                    child: Container(
+                      width: 112,
+                      height: 112,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
+                            AppColors.primaryGold.withValues(alpha: 0.28),
+                            AppColors.primaryGold.withValues(alpha: 0.08),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        border: Border.all(
+                          color: AppColors.primaryGold.withValues(
+                              alpha: _isLive ? 0.85 : 0.4),
+                          width: 2.2,
+                        ),
                       ),
-                      border: Border.all(
-                        color: AppColors.primaryGold.withValues(
-                            alpha: _isLive ? 0.85 : 0.4),
-                        width: 2.2,
-                      ),
+                      child: isPlayingThis
+                          ? _buildAnimatedEqualizer()
+                          : Icon(
+                              _isLive ? Icons.podcasts_rounded : Icons.radio_rounded,
+                              size: 50,
+                              color: AppColors.primaryGold,
+                            ),
                     ),
-                    child: isPlayingThis
-                        ? _buildAnimatedEqualizer()
-                        : Icon(
-                            _isLive ? Icons.podcasts_rounded : Icons.radio_rounded,
-                            size: 50,
-                            color: AppColors.primaryGold,
-                          ),
                   ),
                 ],
               );
@@ -576,7 +658,13 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               height: 1.4,
             ),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 18),
+
+          if (isPlayingThis) ...[
+            _buildLiveWaveStrip(),
+            const SizedBox(height: 18),
+          ] else
+            const SizedBox(height: 8),
 
           // Primary CTA Button
           SizedBox(
@@ -645,18 +733,84 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             ),
           ),
         ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiveWaveStrip() {
+    const waveNames = ['Aurora', 'Spectrum', 'Helix', 'Pulse'];
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _waveStyleIndex = (_waveStyleIndex + 1) % 4);
+      },
+      child: Container(
+        width: double.infinity,
+        height: 62,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.26),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: AppColors.primaryGold.withValues(alpha: 0.28),
+          ),
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _waveController,
+                builder: (_, __) => CustomPaint(
+                  painter: _RadioWavePainter(
+                    progress: _waveController.value,
+                    styleIndex: _waveStyleIndex,
+                    ambient: false,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              right: 2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.primaryGold.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  '${waveNames[_waveStyleIndex]} • Tap',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryGold.withValues(alpha: 0.95),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildAnimatedEqualizer() {
-    final t = _pulseController.value;
+    final t = _waveController.value;
     final heights = [
-      18.0 + sin(t * pi * 2) * 12.0,
-      26.0 + cos(t * pi * 2) * 14.0,
-      34.0 + sin((t + 0.3) * pi * 2) * 12.0,
-      24.0 + cos((t + 0.5) * pi * 2) * 13.0,
-      18.0 + sin((t + 0.7) * pi * 2) * 12.0,
+      14.0 + (sin(t * pi * 2 * 1) + 1) * 10.0,
+      18.0 + (cos(t * pi * 2 * 2 + 0.5) + 1) * 14.0,
+      24.0 + (sin(t * pi * 2 * 2 + 1.1) + 1) * 15.0,
+      28.0 + (cos(t * pi * 2 * 3 + 0.3) + 1) * 14.0,
+      24.0 + (sin(t * pi * 2 * 2 + 2.0) + 1) * 15.0,
+      18.0 + (cos(t * pi * 2 * 2 + 2.7) + 1) * 14.0,
+      14.0 + (sin(t * pi * 2 * 1 + 3.4) + 1) * 10.0,
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -665,11 +819,15 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       children: heights
           .map(
             (h) => Container(
-              width: 5,
-              height: h.clamp(10.0, 44.0),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: 4.2,
+              height: h.clamp(10.0, 52.0),
+              margin: const EdgeInsets.symmetric(horizontal: 2.3),
               decoration: BoxDecoration(
-                color: AppColors.primaryGold,
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFFE082), AppColors.primaryGold],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
                 borderRadius: BorderRadius.circular(4),
               ),
             ),
@@ -1284,5 +1442,219 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         ),
       ],
     );
+  }
+}
+
+class _RadioWavePainter extends CustomPainter {
+  final double progress;
+  final int styleIndex;
+  final bool ambient;
+
+  const _RadioWavePainter({
+    required this.progress,
+    required this.styleIndex,
+    required this.ambient,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final phase = progress * pi * 2;
+    if (ambient) {
+      _paintAuroraWaves(canvas, size, phase, opacityScale: 0.16);
+      return;
+    }
+
+    switch (styleIndex % 4) {
+      case 0:
+        _paintAuroraWaves(canvas, size, phase, opacityScale: 1.0);
+        break;
+      case 1:
+        _paintSpectrumBars(canvas, size, phase);
+        break;
+      case 2:
+        _paintHarmonicHelix(canvas, size, phase);
+        break;
+      default:
+        _paintAcousticPulse(canvas, size, phase);
+        break;
+    }
+  }
+
+  void _paintAuroraWaves(
+    Canvas canvas,
+    Size size,
+    double phase, {
+    required double opacityScale,
+  }) {
+    final midY = size.height * (ambient ? 0.62 : 0.55);
+    final configs = [
+      (amp: size.height * 0.24, freq: 2.0, speed: 1.0, alpha: 0.90, width: 2.4, color: AppColors.primaryGold),
+      (amp: size.height * 0.18, freq: 3.0, speed: -1.0, alpha: 0.60, width: 1.8, color: const Color(0xFFFFE082)),
+      (amp: size.height * 0.13, freq: 4.0, speed: 2.0, alpha: 0.40, width: 1.4, color: const Color(0xFFFFB74D)),
+    ];
+
+    for (final cfg in configs) {
+      final path = Path();
+      for (double x = 0; x <= size.width; x += 3) {
+        final norm = x / size.width;
+        final envelope = sin(norm * pi);
+        final y = midY +
+            sin(norm * pi * 2 * cfg.freq + phase * cfg.speed) *
+                cfg.amp *
+                envelope;
+        if (x == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      final paint = Paint()
+        ..color = cfg.color.withValues(alpha: cfg.alpha * opacityScale)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = cfg.width
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  void _paintSpectrumBars(Canvas canvas, Size size, double phase) {
+    const barCount = 24;
+    final slotWidth = size.width / barCount;
+    final barWidth = (slotWidth * 0.52).clamp(2.5, 6.0);
+    final midY = size.height * 0.54;
+
+    for (int i = 0; i < barCount; i++) {
+      final norm = i / (barCount - 1);
+      final envelope = 0.35 + 0.65 * sin(norm * pi);
+      final wave = 0.5 +
+          0.5 *
+              sin(phase * 2 + i * 0.55) *
+              cos(phase + i * 0.25);
+      final barH = (6.0 + wave * size.height * 0.64 * envelope)
+          .clamp(6.0, size.height * 0.82);
+
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(i * slotWidth + slotWidth / 2, midY),
+          width: barWidth,
+          height: barH,
+        ),
+        const Radius.circular(4),
+      );
+      final paint = Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFFFFE082), AppColors.primaryGold],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ).createShader(rect.outerRect);
+      canvas.drawRRect(rect, paint);
+    }
+  }
+
+  void _paintHarmonicHelix(Canvas canvas, Size size, double phase) {
+    final midY = size.height * 0.54;
+    final amp = size.height * 0.28;
+    final pathA = Path();
+    final pathB = Path();
+
+    for (double x = 0; x <= size.width; x += 3) {
+      final norm = x / size.width;
+      final env = sin(norm * pi);
+      final yA = midY + sin(norm * pi * 4 + phase * 2) * amp * env;
+      final yB = midY + sin(norm * pi * 4 + phase * 2 + pi) * amp * env;
+      if (x == 0) {
+        pathA.moveTo(x, yA);
+        pathB.moveTo(x, yB);
+      } else {
+        pathA.lineTo(x, yA);
+        pathB.lineTo(x, yB);
+      }
+    }
+
+    canvas.drawPath(
+      pathA,
+      Paint()
+        ..color = AppColors.primaryGold.withValues(alpha: 0.92)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawPath(
+      pathB,
+      Paint()
+        ..color = const Color(0xFFFFE082).withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+
+    final dotPaint = Paint()..color = const Color(0xFFFFF3C4);
+    for (int i = 1; i < 8; i++) {
+      final norm = i / 8.0;
+      final x = norm * size.width;
+      final env = sin(norm * pi);
+      final y = midY + sin(norm * pi * 4 + phase * 2) * amp * env;
+      canvas.drawCircle(Offset(x, y), 2.3, dotPaint);
+    }
+  }
+
+  void _paintAcousticPulse(Canvas canvas, Size size, double phase) {
+    final midY = size.height * 0.54;
+    final upper = Path();
+    final lower = Path();
+
+    for (double x = 0; x <= size.width; x += 3) {
+      final norm = x / size.width;
+      final env = pow(sin(norm * pi), 1.4).toDouble();
+      final mod = (0.45 + 0.55 * sin(norm * pi * 6 - phase * 2).abs()) *
+          size.height *
+          0.34 *
+          env;
+      if (x == 0) {
+        upper.moveTo(x, midY - mod);
+        lower.moveTo(x, midY + mod);
+      } else {
+        upper.lineTo(x, midY - mod);
+        lower.lineTo(x, midY + mod);
+      }
+    }
+
+    final fillPath = Path.from(upper);
+    for (double x = size.width; x >= 0; x -= 3) {
+      final norm = x / size.width;
+      final env = pow(sin(norm * pi), 1.4).toDouble();
+      final mod = (0.45 + 0.55 * sin(norm * pi * 6 - phase * 2).abs()) *
+          size.height *
+          0.34 *
+          env;
+      fillPath.lineTo(x, midY + mod);
+    }
+    fillPath.close();
+
+    canvas.drawPath(
+      fillPath,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            AppColors.primaryGold.withValues(alpha: 0.12),
+            AppColors.primaryGold.withValues(alpha: 0.42),
+            AppColors.primaryGold.withValues(alpha: 0.12),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
+    );
+
+    final strokePaint = Paint()
+      ..color = const Color(0xFFFFE082).withValues(alpha: 0.9)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8;
+    canvas.drawPath(upper, strokePaint);
+    canvas.drawPath(lower, strokePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RadioWavePainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.styleIndex != styleIndex ||
+        oldDelegate.ambient != ambient;
   }
 }
