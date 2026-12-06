@@ -302,17 +302,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           onPressed: () => ref.read(mainTabIndexProvider.notifier).state = 0,
         ),
         onBackPressed: () => ref.read(mainTabIndexProvider.notifier).state = 0,
-        actions: [
-          IconButton(
-            tooltip: 'Refresh Status',
-            icon: Icon(Icons.refresh_rounded, size: 22, color: fgColor),
-            onPressed: () {
-              HapticFeedback.mediumImpact();
-              _fetchLiveStatus();
-            },
-          ),
-          const SizedBox(width: 4),
-        ],
       ),
       body: Stack(
         children: [
