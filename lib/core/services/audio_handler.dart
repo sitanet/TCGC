@@ -208,22 +208,36 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     _lastPosition = Duration.zero;
     _liveSourceSetAt = DateTime.now();
     mediaItem.add(item);
-    try {
-      await _player.setLoopMode(LoopMode.off);
-      final safeUrl = url.trim().contains(' ') ? Uri.encodeFull(url.trim()) : url.trim();
-      final separator = safeUrl.contains('?') ? '&' : '?';
-      final freshUrl = '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
-      await _player.setAudioSource(
-        AudioSource.uri(
-          Uri.parse(freshUrl),
-          tag: item,
-        ),
-      );
-      debugPrint('Live audio source set successfully');
-    } catch (e, st) {
-      debugPrint('Error setting live audio source: $e');
-      debugPrint('Stack: $st');
-      rethrow;
+
+    final safeUrl = url.trim().contains(' ') ? Uri.encodeFull(url.trim()) : url.trim();
+    final separator = safeUrl.contains('?') ? '&' : '?';
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _player.setLoopMode(LoopMode.off);
+        final freshUrl =
+            '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
+        await _player
+            .setAudioSource(
+              AudioSource.uri(
+                Uri.parse(freshUrl),
+                tag: item,
+              ),
+            )
+            .timeout(const Duration(seconds: 9));
+        debugPrint('Live audio source set successfully (attempt ${attempt + 1})');
+        return;
+      } catch (e, st) {
+        debugPrint('Live audio source attempt ${attempt + 1} failed: $e');
+        try {
+          await _player.stop().timeout(const Duration(seconds: 2));
+        } catch (_) {}
+        if (attempt == 1) {
+          debugPrint('Stack: $st');
+          rethrow;
+        }
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
     }
   }
 

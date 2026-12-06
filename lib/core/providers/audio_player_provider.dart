@@ -1048,18 +1048,20 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
       if (_useAudioService && _audioHandler != null) {
         try {
-          await _audioHandler!.stop();
+          await _audioHandler!.stop().timeout(const Duration(seconds: 2));
         } catch (_) {}
         await _audioHandler!.setLiveAudioSource(fixedUrl, mediaItem);
         await _audioHandler!.play();
       } else if (_fallbackPlayer != null) {
         try {
-          await _fallbackPlayer!.stop();
+          await _fallbackPlayer!.stop().timeout(const Duration(seconds: 2));
         } catch (_) {}
         await _fallbackPlayer!.setLoopMode(LoopMode.off);
         final sep = fixedUrl.contains('?') ? '&' : '?';
         final freshUrl = '$fixedUrl${sep}_t=${DateTime.now().millisecondsSinceEpoch}';
-        await _fallbackPlayer!.setAudioSource(AudioSource.uri(Uri.parse(freshUrl)));
+        await _fallbackPlayer!
+            .setAudioSource(AudioSource.uri(Uri.parse(freshUrl)))
+            .timeout(const Duration(seconds: 10));
         await _fallbackPlayer!.play();
       }
 

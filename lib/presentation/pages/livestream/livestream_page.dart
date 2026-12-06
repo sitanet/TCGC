@@ -768,24 +768,34 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             width: double.infinity,
             height: 54,
             child: ElevatedButton.icon(
-              onPressed: isLoadingThis
-                  ? null
-                  : () async {
-                      HapticFeedback.mediumImpact();
-                      if (!_isLive || _streamUrl == null) {
-                        await _fetchLiveStatus();
-                        return;
-                      }
-                      if (isPlayingThis) {
-                        await audioProvider.stopLiveStream();
-                      } else {
-                        await audioProvider.playLiveStream(
-                          _streamUrl!,
-                          title: _broadcastTitle ?? 'Citygate Radio',
-                          subtitle: 'Citygate Radio',
-                        );
-                      }
-                    },
+              onPressed: () async {
+                HapticFeedback.mediumImpact();
+                if (isLoadingThis || isPlayingThis) {
+                  await audioProvider.stopLiveStream();
+                  return;
+                }
+                if (!_isLive || _streamUrl == null) {
+                  await _fetchLiveStatus();
+                  return;
+                }
+                try {
+                  await audioProvider.playLiveStream(
+                    _streamUrl!,
+                    title: _broadcastTitle ?? 'Citygate Radio',
+                    subtitle: 'Citygate Radio',
+                  );
+                } catch (_) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                            'Could not connect right now. Tap Listen Live to try again.'),
+                        duration: Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                }
+              },
               icon: isLoadingThis || _isCheckingStatus
                   ? const SizedBox(
                       width: 20,
@@ -810,7 +820,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     : (!_isLive
                         ? 'Check Broadcast Status'
                         : (isLoadingThis
-                            ? 'Connecting...'
+                            ? 'Connecting... (Tap to cancel)'
                             : (isPlayingThis
                                 ? 'Stop Listening'
                                 : 'Listen Live'))),
