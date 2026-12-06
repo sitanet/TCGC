@@ -228,6 +228,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     _chatController.clear();
     setState(() => _chatSending = true);
     try {
+      // Ensure this user's active radio connection heartbeat is registered
+      final isRegistered =
+          _radioListeners.any((l) => l.id?.toString() == me.id);
+      if (!isRegistered) {
+        await _sendRadioHeartbeat();
+      }
       final resp = await http
           .post(
             Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'),
@@ -247,6 +253,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               .map(_RadioChatMessage.fromJson)
               .toList();
         });
+      } else if (resp.statusCode == 403 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Connect to Citygate Radio to send messages.'),
+          ),
+        );
       }
     } catch (_) {}
     if (mounted) {
