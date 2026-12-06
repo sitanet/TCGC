@@ -202,6 +202,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   }
 
   Future<void> _sendReaction(String key, String emoji) async {
+    if (!_isLive) return;
     _spawnReaction(emoji);
     setState(() {
       _reactionCounts[key] = (_reactionCounts[key] ?? 0) + 1;
@@ -839,79 +840,96 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 padding:
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryGold.withValues(alpha: 0.14),
+                  color: _isLive
+                      ? AppColors.primaryGold.withValues(alpha: 0.14)
+                      : (isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06)),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '${_formatReactionCount(totalReactions)} total',
-                  style: const TextStyle(
+                  _isLive
+                      ? '${_formatReactionCount(totalReactions)} total'
+                      : 'Active when live',
+                  style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.primaryGold,
+                    color: _isLive
+                        ? AppColors.primaryGold
+                        : (isDark ? Colors.white54 : Colors.black45),
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            children: reactions.map((item) {
-              final count = _reactionCounts[item.$1] ?? 0;
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: Material(
-                    color: AppColors.primaryGold
-                        .withValues(alpha: isDark ? 0.12 : 0.09),
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
+          Opacity(
+            opacity: _isLive ? 1.0 : 0.45,
+            child: Row(
+              children: reactions.map((item) {
+                final count = _reactionCounts[item.$1] ?? 0;
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Material(
+                      color: _isLive
+                          ? AppColors.primaryGold
+                              .withValues(alpha: isDark ? 0.12 : 0.09)
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : Colors.black.withValues(alpha: 0.04)),
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => _sendReaction(item.$1, item.$2),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Column(
-                          children: [
-                            Text(item.$2, style: const TextStyle(fontSize: 18)),
-                            const SizedBox(height: 2),
-                            Text(
-                              item.$3,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white : Colors.black87,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? Colors.black.withValues(alpha: 0.28)
-                                    : Colors.white.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                _formatReactionCount(count),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _isLive
+                            ? () => _sendReaction(item.$1, item.$2)
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Column(
+                            children: [
+                              Text(item.$2, style: const TextStyle(fontSize: 18)),
+                              const SizedBox(height: 2),
+                              Text(
+                                item.$3,
                                 style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: count > 0
-                                      ? AppColors.primaryGold
-                                      : (isDark
-                                          ? Colors.white54
-                                          : Colors.black45),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark ? Colors.white : Colors.black87,
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 3),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.black.withValues(alpha: 0.28)
+                                      : Colors.white.withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  _isLive ? _formatReactionCount(count) : '0',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _isLive && count > 0
+                                        ? AppColors.primaryGold
+                                        : (isDark
+                                            ? Colors.white54
+                                            : Colors.black45),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              }).toList(),
+            ),
           ),
         ],
       ),
