@@ -45,6 +45,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _isCheckingStatus = true;
   String? _broadcastTitle;
   String? _streamUrl;
+  String _streamSourceLabel = 'Citygate Radio';
   int _listenerCount = 0;
   Timer? _statusPollTimer;
   final Map<String, int> _reactionCounts = {
@@ -159,11 +160,14 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         final url = data['stream_url']?.toString().trim();
         final title = data['title']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
+        final rawSource = data['source']?.toString().trim().toLowerCase() ?? '';
         final rawReactions = data['reactions'];
         if (mounted) {
           setState(() {
             _isLive = isLive && url != null && url.isNotEmpty;
             _streamUrl = url;
+            _streamSourceLabel =
+                rawSource == 'mixlr' ? 'Mixlr' : 'Citygate Radio';
             _broadcastTitle = (title != null && title.isNotEmpty)
                 ? title
                 : 'Citygate Radio';
@@ -618,6 +622,28 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               height: 1.4,
             ),
           ),
+          if (_isLive) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.primaryGold.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: AppColors.primaryGold.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Text(
+                'Source: $_streamSourceLabel',
+                style: const TextStyle(
+                  color: AppColors.primaryGold,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
 
           if (isPlayingThis) ...[
