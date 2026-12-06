@@ -853,7 +853,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           Row(
             children: [
               Text(
-                'LIVE FELLOWSHIP REACTIONS',
+                'LIVE REACTIONS',
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
@@ -993,7 +993,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  'FELLOWSHIP ONLINE (${activePeople.length})',
+                  'LISTENERS ONLINE (${activePeople.length})',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
@@ -1120,7 +1120,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  'LIVE FELLOWSHIP CHAT',
+                  'LIVE CHAT',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
