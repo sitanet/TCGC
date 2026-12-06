@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/providers/audio_player_provider.dart';
@@ -22,6 +23,47 @@ class _FloatingRadioReaction {
     required this.emoji,
     required this.xOffset,
   });
+}
+
+class _RadioListener {
+  final int? id;
+  final String name;
+  final String photoUrl;
+  final bool isPlaying;
+  _RadioListener({
+    this.id,
+    required this.name,
+    required this.photoUrl,
+    required this.isPlaying,
+  });
+
+  factory _RadioListener.fromJson(Map<String, dynamic> j) => _RadioListener(
+        id: (j['id'] as num?)?.toInt(),
+        name: (j['name']?.toString() ?? 'Member').trim(),
+        photoUrl: j['photo_url']?.toString() ?? '',
+        isPlaying: j['is_playing'] == true,
+      );
+}
+
+class _RadioChatMessage {
+  final String id;
+  final String senderName;
+  final String senderPhoto;
+  final String text;
+  _RadioChatMessage({
+    required this.id,
+    required this.senderName,
+    required this.senderPhoto,
+    required this.text,
+  });
+
+  factory _RadioChatMessage.fromJson(Map<String, dynamic> j) =>
+      _RadioChatMessage(
+        id: j['id']?.toString() ?? '',
+        senderName: (j['sender_name']?.toString() ?? 'Member').trim(),
+        senderPhoto: j['sender_photo']?.toString() ?? '',
+        text: j['text']?.toString() ?? '',
+      );
 }
 
 class LiveStreamPage extends ConsumerStatefulWidget {
@@ -56,12 +98,17 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   };
   int _pendingReactionTaps = 0;
 
-  // Live Radio Chat & Interactive People state
+  // Live Radio Chat & Connected Listeners state
   final TextEditingController _chatController = TextEditingController();
   bool _showLiveChat = true;
   bool _showAllPeople = false;
-  int? _chatRoomId;
   bool _chatSending = false;
+  List<_RadioListener> _radioListeners = [];
+  int _radioGuestCount = 0;
+  List<_RadioChatMessage> _radioChatMessages = [];
+  Timer? _radioHeartbeatTimer;
+  late final String _radioClientId =
+      'app_${DateTime.now().microsecondsSinceEpoch}_${_rng.nextInt(9999)}';
 
   @override
   void initState() {
@@ -89,58 +136,116 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
 
     _fetchLiveStatus();
+    _fetchRadioChat();
     _statusPollTimer = Timer.periodic(
       const Duration(seconds: 5),
-      (_) => _fetchLiveStatus(silent: true),
+      (_) {
+        _fetchLiveStatus(silent: true);
+        _fetchRadioChat();
+      },
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initLiveChat());
+    _radioHeartbeatTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _sendRadioHeartbeat(),
+    );
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _sendRadioHeartbeat());
   }
 
-  Future<void> _initLiveChat() async {
-    if (!mounted) return;
-    final auth = ref.read(authChangeNotifierProvider);
-    if (!auth.isAuthenticated) return;
-    final community = ref.read(communityChangeNotifierProvider);
-    if (community.rooms.isEmpty) {
-      await community.loadCachedData();
-      if (community.rooms.isEmpty) {
-        await community.fetchRooms();
+  Future<String?> _getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('access_token');
+  }
+
+  Future<void> _sendRadioHeartbeat({bool leaving = false}) async {
+    try {
+      final token = await _getAuthToken();
+      final isPlaying = !leaving &&
+          ref.read(audioPlayerChangeNotifierProvider).isLiveStream &&
+          ref.read(audioPlayerChangeNotifierProvider).isPlaying;
+      final headers = <String, String>{'Content-Type': 'application/json'};
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
       }
-    }
-    if (community.allMembers.isEmpty) {
-      community.fetchAllMembers();
-    }
-    if (!mounted || community.rooms.isEmpty) return;
-    final room = community.rooms.firstWhere(
-      (r) => r.roomType == 'public',
-      orElse: () => community.rooms.first,
-    );
-    setState(() => _chatRoomId = room.id);
-    await community.fetchMessages(room.id);
-    community.startPolling(room.id);
+      final resp = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/livestream/heartbeat/'),
+            headers: headers,
+            body: jsonEncode({
+              'client_id': _radioClientId,
+              'is_playing': isPlaying,
+              'leaving': leaving,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (!leaving && resp.statusCode == 200 && mounted) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rawList = (data['listeners'] as List?) ?? const [];
+        setState(() {
+          _radioListeners = rawList
+              .whereType<Map<String, dynamic>>()
+              .map(_RadioListener.fromJson)
+              .toList();
+          _radioGuestCount = (data['guest_count'] as num?)?.toInt() ?? 0;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _fetchRadioChat() async {
+    try {
+      final resp = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'))
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200 && mounted) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rawMsgs = (data['messages'] as List?) ?? const [];
+        setState(() {
+          _radioChatMessages = rawMsgs
+              .whereType<Map<String, dynamic>>()
+              .map(_RadioChatMessage.fromJson)
+              .toList();
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _sendLiveChatMessage() async {
     final text = _chatController.text.trim();
-    final roomId = _chatRoomId;
-    if (text.isEmpty || roomId == null || _chatSending) return;
+    if (text.isEmpty || _chatSending) return;
     final auth = ref.read(authChangeNotifierProvider);
     final me = auth.user;
-    if (!auth.isAuthenticated || me == null) {
-      AuthFlowPage.open(context);
+    final token = await _getAuthToken();
+    if (!auth.isAuthenticated || me == null || token == null || token.isEmpty) {
+      if (mounted) AuthFlowPage.open(context);
       return;
     }
 
     HapticFeedback.lightImpact();
     _chatController.clear();
     setState(() => _chatSending = true);
-    await ref.read(communityChangeNotifierProvider).sendMessage(
-          roomId,
-          text,
-          senderId: int.tryParse(me.id),
-          senderName: me.fullName,
-          senderPhoto: me.photoUrl,
-        );
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'text': text}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if ((resp.statusCode == 200 || resp.statusCode == 201) && mounted) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rawMsgs = (data['messages'] as List?) ?? const [];
+        setState(() {
+          _radioChatMessages = rawMsgs
+              .whereType<Map<String, dynamic>>()
+              .map(_RadioChatMessage.fromJson)
+              .toList();
+        });
+      }
+    } catch (_) {}
     if (mounted) {
       setState(() => _chatSending = false);
     }
@@ -174,6 +279,17 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             _listenerCount = listeners;
             if (rawReactions is Map) {
               _applyServerReactions(rawReactions);
+            }
+            final rawListeners = data['radio_listeners'];
+            if (rawListeners is List) {
+              _radioListeners = rawListeners
+                  .whereType<Map<String, dynamic>>()
+                  .map(_RadioListener.fromJson)
+                  .toList();
+            }
+            if (data['radio_guest_count'] != null) {
+              _radioGuestCount =
+                  (data['radio_guest_count'] as num?)?.toInt() ?? 0;
             }
             _isCheckingStatus = false;
           });
@@ -275,15 +391,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable();
     _statusPollTimer?.cancel();
+    _radioHeartbeatTimer?.cancel();
     _waveStyleTimer?.cancel();
     _pulseController.dispose();
     _waveController.dispose();
     _chatController.dispose();
-    if (_chatRoomId != null) {
-      try {
-        ref.read(communityChangeNotifierProvider).stopPolling();
-      } catch (_) {}
-    }
+    _sendRadioHeartbeat(leaving: true);
     super.dispose();
   }
 
@@ -961,13 +1074,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   }
 
   Widget _buildInteractiveListenersBar(bool isDark) {
-    final community = ref.watch(communityChangeNotifierProvider);
-    final activePeople = community.allMembers
-        .where((m) => m.isRestreaming || m.isOnline)
-        .toList();
-    if (activePeople.isEmpty) return const SizedBox.shrink();
+    final activePeople = _radioListeners;
+    final totalConnected = activePeople.length + _radioGuestCount;
+    if (totalConnected == 0) return const SizedBox.shrink();
 
-    final maxPreview = 6;
+    const maxPreview = 6;
     final hasMany = activePeople.length > maxPreview;
     final visiblePeople =
         _showAllPeople ? activePeople : activePeople.take(maxPreview).toList();
@@ -991,7 +1102,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  'LISTENERS ONLINE (${activePeople.length})',
+                  'LISTENERS ONLINE ($totalConnected)',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
@@ -1020,63 +1131,88 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: visiblePeople.map((m) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryGold
-                      .withValues(alpha: isDark ? 0.12 : 0.08),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: m.isRestreaming
-                        ? Colors.redAccent.withValues(alpha: 0.55)
-                        : AppColors.primaryGold.withValues(alpha: 0.25),
+            children: [
+              ...visiblePeople.map((m) {
+                return Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryGold
+                        .withValues(alpha: isDark ? 0.12 : 0.08),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: m.isPlaying
+                          ? Colors.redAccent.withValues(alpha: 0.55)
+                          : AppColors.primaryGold.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircleAvatar(
+                        radius: 10,
+                        backgroundColor:
+                            AppColors.primaryGold.withValues(alpha: 0.25),
+                        backgroundImage: m.photoUrl.isNotEmpty
+                            ? NetworkImage(m.photoUrl)
+                            : null,
+                        child: m.photoUrl.isEmpty
+                            ? Text(
+                                m.name.isNotEmpty
+                                    ? m.name[0].toUpperCase()
+                                    : '?',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primaryGold,
+                                ),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        m.name.split(' ').first,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: m.isPlaying
+                              ? Colors.redAccent
+                              : const Color(0xFF22C55E),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              if (_radioGuestCount > 0)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.black.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '+ $_radioGuestCount guest${_radioGuestCount == 1 ? '' : 's'}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleAvatar(
-                      radius: 10,
-                      backgroundColor: AppColors.primaryGold.withValues(alpha: 0.25),
-                      backgroundImage: (m.photoUrl != null && m.photoUrl!.isNotEmpty)
-                          ? NetworkImage(m.photoUrl!)
-                          : null,
-                      child: (m.photoUrl == null || m.photoUrl!.isEmpty)
-                          ? Text(
-                              m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primaryGold,
-                              ),
-                            )
-                          : null,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      m.name.split(' ').first,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white : Colors.black87,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: m.isRestreaming
-                            ? Colors.redAccent
-                            : const Color(0xFF22C55E),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
+            ],
           ),
         ],
       ),
@@ -1085,8 +1221,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
   Widget _buildLiveChatCard(bool isDark) {
     final auth = ref.watch(authChangeNotifierProvider);
-    final community = ref.watch(communityChangeNotifierProvider);
-    final allMsgs = community.messages;
+    final allMsgs = _radioChatMessages;
     // Show only latest 5 messages in compact stream so older ones auto-hide when busy
     final visibleMsgs = allMsgs.length > 5
         ? allMsgs.sublist(allMsgs.length - 5)
