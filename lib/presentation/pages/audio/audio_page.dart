@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/utils/image_cache_manager.dart';
@@ -1662,6 +1663,35 @@ class _AudioPageState extends ConsumerState<AudioPage>
                           ),
                         ),
                       ),
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.58),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            final name = _stripHtmlTags(category.name);
+                            final shareUrl =
+                                'https://tcgc.thecitygatechurch.org/app/category/${category.id}/';
+                            Share.share(
+                              '📂 Listen to "$name" messages on Citygate Mobile!\n\n$shareUrl',
+                              subject: '$name — Citygate Mobile',
+                            );
+                          },
+                          child: const Padding(
+                            padding: EdgeInsets.all(7),
+                            child: Icon(
+                              Icons.share_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

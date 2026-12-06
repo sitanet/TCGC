@@ -23,6 +23,7 @@ import 'core/providers/biometric_provider.dart';
 import 'core/providers/app_config_provider.dart';
 import 'presentation/pages/home/home_page.dart';
 import 'presentation/pages/audio/audio_page.dart';
+import 'presentation/pages/audio/audio_list_page.dart';
 import 'presentation/pages/livestream/livestream_page.dart';
 import 'presentation/pages/wallet/wallet_page.dart';
 import 'presentation/pages/teens/teens_page.dart';
@@ -804,6 +805,17 @@ class _MainScreenState extends ConsumerState<MainScreen>
       return;
     }
 
+    // Check for category deep link: /app/category/<id> or tcgc://category/<id>
+    final categoryMatch = RegExp(r'category[/\\]?(\d+)').firstMatch(path);
+    if (categoryMatch != null) {
+      _navigateToCategory(categoryMatch.group(1)!);
+      return;
+    }
+    if (host == 'category' && uri.pathSegments.isNotEmpty) {
+      _navigateToCategory(uri.pathSegments.first);
+      return;
+    }
+
     // Check for community group deep link: /app/community/<id> or tcgc://community/<id>
     final communityMatch = RegExp(r'community[/\\]?(\d+)').firstMatch(path);
     if (communityMatch != null) {
@@ -876,6 +888,37 @@ class _MainScreenState extends ConsumerState<MainScreen>
     } catch (e) {
       debugPrint('Error navigating to message: $e');
       ref.read(mainTabIndexProvider.notifier).state = 1;
+    }
+  }
+
+  Future<void> _navigateToCategory(String categoryId) async {
+    debugPrint('Navigating to audio category: $categoryId');
+    ref.read(mainTabIndexProvider.notifier).state = 1;
+    try {
+      final categories = await _dataService.getMessageCategories();
+      final sermons = await _dataService.getMessages();
+      final matched = categories.where(
+        (c) => c.id.toString() == categoryId.toString(),
+      );
+      if (matched.isNotEmpty && mounted) {
+        final cat = matched.first;
+        final categoryNameToId = {for (var c in categories) c.name: c.id};
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AudioListPage(
+              category: cat.name,
+              categoryId: cat.id,
+              audioItems: sermons,
+              categories: categories.map((c) => c.name).toList(),
+              categoryNameToId: categoryNameToId,
+              headerImageUrl: cat.imageUrl,
+              headerDescription: cat.description,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error navigating to category: $e');
     }
   }
 

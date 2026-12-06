@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_cache_manager.dart';
 import '../../../domain/entities/sermon.dart';
@@ -451,6 +452,30 @@ class _AudioListPageState extends ConsumerState<AudioListPage> {
           title: pageTitle,
           showBackButton: Navigator.canPop(context),
           lightBackground: !isDark,
+          actions: [
+            if (_selectedCategoryId != null &&
+                _selectedCategoryId!.isNotEmpty &&
+                _selectedCategory != 'All' &&
+                !isSpeakerMode &&
+                !isSeries)
+              IconButton(
+                tooltip: 'Share Category',
+                icon: Icon(
+                  Icons.share_rounded,
+                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
+                  size: 21,
+                ),
+                onPressed: () {
+                  final catId = _selectedCategoryId!;
+                  final shareUrl =
+                      'https://tcgc.thecitygatechurch.org/app/category/$catId/';
+                  Share.share(
+                    '📂 Listen to "$_selectedCategory" messages on Citygate Mobile!\n\n$shareUrl',
+                    subject: '$_selectedCategory — Citygate Mobile',
+                  );
+                },
+              ),
+          ],
         ),
         body: Builder(
           builder: (context) {
