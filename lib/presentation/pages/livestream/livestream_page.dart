@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:share_plus/share_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/providers/audio_player_provider.dart';
@@ -283,14 +282,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     super.dispose();
   }
 
-  void _shareRadio() {
-    HapticFeedback.lightImpact();
-    Share.share(
-      '📻 Tune in live to Citygate Radio (The CityGate Church)!\n\nListen now: https://tcgc.thecitygatechurch.org/live-stream/live',
-      subject: 'Citygate Radio Live',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -312,11 +303,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         ),
         onBackPressed: () => ref.read(mainTabIndexProvider.notifier).state = 0,
         actions: [
-          IconButton(
-            tooltip: 'Share Citygate Radio',
-            icon: Icon(Icons.share_rounded, size: 20, color: fgColor),
-            onPressed: _shareRadio,
-          ),
           IconButton(
             tooltip: 'Refresh Status',
             icon: Icon(Icons.refresh_rounded, size: 22, color: fgColor),
@@ -352,31 +338,15 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   const SizedBox(height: 16),
                   _buildLiveChatCard(isDark),
                   const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildQuickActionTile(
-                          isDark: isDark,
-                          icon: Icons.share_rounded,
-                          title: 'Share Radio',
-                          subtitle: 'Invite friends',
-                          onTap: _shareRadio,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildQuickActionTile(
-                          isDark: isDark,
-                          icon: Icons.library_music_rounded,
-                          title: 'Past Messages',
-                          subtitle: 'Sermon library',
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            ref.read(mainTabIndexProvider.notifier).state = 1;
-                          },
-                        ),
-                      ),
-                    ],
+                  _buildQuickActionTile(
+                    isDark: isDark,
+                    icon: Icons.library_music_rounded,
+                    title: 'Past Messages',
+                    subtitle: 'Sermon library',
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      ref.read(mainTabIndexProvider.notifier).state = 1;
+                    },
                   ),
                   const SizedBox(height: 18),
                   _buildStudioFeaturesCard(isDark),
