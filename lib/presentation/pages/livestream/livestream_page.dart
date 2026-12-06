@@ -45,6 +45,13 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   String? _streamUrl;
   int _listenerCount = 0;
   Timer? _statusPollTimer;
+  final Map<String, int> _reactionCounts = {
+    'amen': 0,
+    'blessed': 0,
+    'love': 0,
+    'praise': 0,
+  };
+  int _pendingReactionTaps = 0;
 
   // Live Radio Chat & Interactive People state
   final TextEditingController _chatController = TextEditingController();
@@ -66,7 +73,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
     _fetchLiveStatus();
     _statusPollTimer = Timer.periodic(
-      const Duration(seconds: 15),
+      const Duration(seconds: 5),
       (_) => _fetchLiveStatus(silent: true),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _initLiveChat());
@@ -136,6 +143,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         final url = data['stream_url']?.toString().trim();
         final title = data['title']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
+        final rawReactions = data['reactions'];
         if (mounted) {
           setState(() {
             _isLive = isLive && url != null && url.isNotEmpty;
@@ -144,6 +152,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 ? title
                 : 'Citygate Radio';
             _listenerCount = listeners;
+            if (rawReactions is Map) {
+              _applyServerReactions(rawReactions);
+            }
             _isCheckingStatus = false;
           });
           return;
@@ -152,6 +163,60 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     } catch (_) {}
     if (mounted) {
       setState(() => _isCheckingStatus = false);
+    }
+  }
+
+  void _applyServerReactions(Map rawReactions) {
+    for (final key in ['amen', 'blessed', 'love', 'praise']) {
+      final serverVal = (rawReactions[key] as num?)?.toInt() ?? 0;
+      final currentVal = _reactionCounts[key] ?? 0;
+      _reactionCounts[key] =
+          _pendingReactionTaps > 0 ? max(serverVal, currentVal) : serverVal;
+    }
+  }
+
+  String _formatReactionCount(int count) {
+    if (count >= 1000000) {
+      return '${(count / 1000000).toStringAsFixed(1)}M';
+    }
+    if (count >= 1000) {
+      return '${(count / 1000).toStringAsFixed(1)}K';
+    }
+    return '$count';
+  }
+
+  Future<void> _sendReaction(String key, String emoji) async {
+    _spawnReaction(emoji);
+    setState(() {
+      _reactionCounts[key] = (_reactionCounts[key] ?? 0) + 1;
+      _pendingReactionTaps++;
+    });
+
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/livestream/react/'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'reaction': key}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200 && mounted) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rawReactions = data['reactions'];
+        setState(() {
+          _pendingReactionTaps = max(0, _pendingReactionTaps - 1);
+          if (rawReactions is Map) {
+            _applyServerReactions(rawReactions);
+          }
+        });
+        return;
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _pendingReactionTaps = max(0, _pendingReactionTaps - 1);
+      });
     }
   }
 
@@ -615,11 +680,13 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
   Widget _buildReactionsStrip(bool isDark) {
     const reactions = [
-      ('🙏', 'Amen'),
-      ('🔥', 'Blessed'),
-      ('❤️', 'Love'),
-      ('🙌', 'Praise'),
+      ('amen', '🙏', 'Amen'),
+      ('blessed', '🔥', 'Blessed'),
+      ('love', '❤️', 'Love'),
+      ('praise', '🙌', 'Praise'),
     ];
+    final totalReactions =
+        _reactionCounts.values.fold<int>(0, (sum, v) => sum + v);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -639,18 +706,40 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'LIVE FELLOWSHIP REACTIONS',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              color: AppColors.primaryGold.withValues(alpha: 0.9),
-            ),
+          Row(
+            children: [
+              Text(
+                'LIVE FELLOWSHIP REACTIONS',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                  color: AppColors.primaryGold.withValues(alpha: 0.9),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGold.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${_formatReactionCount(totalReactions)} total',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primaryGold,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           Row(
             children: reactions.map((item) {
+              final count = _reactionCounts[item.$1] ?? 0;
               return Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -660,19 +749,42 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => _spawnReaction(item.$1),
+                      onTap: () => _sendReaction(item.$1, item.$2),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 9),
                         child: Column(
                           children: [
-                            Text(item.$1, style: const TextStyle(fontSize: 18)),
+                            Text(item.$2, style: const TextStyle(fontSize: 18)),
                             const SizedBox(height: 2),
                             Text(
-                              item.$2,
+                              item.$3,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: isDark ? Colors.white : Colors.black87,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.black.withValues(alpha: 0.28)
+                                    : Colors.white.withValues(alpha: 0.85),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                _formatReactionCount(count),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: count > 0
+                                      ? AppColors.primaryGold
+                                      : (isDark
+                                          ? Colors.white54
+                                          : Colors.black45),
+                                ),
                               ),
                             ),
                           ],
