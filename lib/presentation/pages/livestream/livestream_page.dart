@@ -609,7 +609,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           Text(
             _isLive
                 ? 'The CityGate Church • Live Audio Broadcast'
-                : 'Worship, Word & Prayer • Pull down to refresh',
+                : 'The Citygate Live • Pull down to refresh',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.72),
