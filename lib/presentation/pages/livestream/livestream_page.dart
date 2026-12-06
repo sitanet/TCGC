@@ -342,8 +342,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                       ref.read(mainTabIndexProvider.notifier).state = 1;
                     },
                   ),
-                  const SizedBox(height: 18),
-                  _buildStudioFeaturesCard(isDark),
                 ],
               ),
             ),
@@ -1382,68 +1380,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildStudioFeaturesCard(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF16161B) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'About Citygate Radio',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-          ),
-          const SizedBox(height: 10),
-          _buildFeatureRow(
-            isDark,
-            Icons.high_quality_rounded,
-            'Crystal-clear 128 kbps live audio stream',
-          ),
-          const SizedBox(height: 8),
-          _buildFeatureRow(
-            isDark,
-            Icons.lock_clock_rounded,
-            'Continues playing when screen is locked',
-          ),
-          const SizedBox(height: 8),
-          _buildFeatureRow(
-            isDark,
-            Icons.phone_callback_rounded,
-            'Automatically resumes after phone calls',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFeatureRow(bool isDark, IconData icon, String text) {
-    return Row(
-      children: [
-        Icon(icon, size: 17, color: AppColors.primaryGold),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: isDark ? Colors.white70 : Colors.black54,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
