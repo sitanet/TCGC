@@ -24,6 +24,7 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   String? _currentUrl;
   MediaItem? _currentMediaItem;
   Duration _lastPosition = Duration.zero;
+  DateTime? _liveSourceSetAt;
   bool _pausedByInterruption = false;
 
   AudioPlayer get player => _player;
@@ -205,12 +206,16 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     _currentUrl = url;
     _currentMediaItem = item;
     _lastPosition = Duration.zero;
+    _liveSourceSetAt = DateTime.now();
     mediaItem.add(item);
     try {
+      await _player.setLoopMode(LoopMode.off);
       final safeUrl = url.trim().contains(' ') ? Uri.encodeFull(url.trim()) : url.trim();
+      final separator = safeUrl.contains('?') ? '&' : '?';
+      final freshUrl = '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
       await _player.setAudioSource(
         AudioSource.uri(
-          Uri.parse(safeUrl),
+          Uri.parse(freshUrl),
           tag: item,
         ),
       );
@@ -258,6 +263,14 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     try {
+      // For live radio, reconnect fresh to the live edge on resume so stale buffered audio never replays
+      if (_currentMediaItem?.id == 'livestream' &&
+          _currentUrl != null &&
+          !_player.playing &&
+          _liveSourceSetAt != null &&
+          DateTime.now().difference(_liveSourceSetAt!) > const Duration(seconds: 3)) {
+        await setLiveAudioSource(_currentUrl!, _currentMediaItem!);
+      }
       await _player.play();
     } catch (e) {
       debugPrint('Play resume failed, attempting reload: $e');
