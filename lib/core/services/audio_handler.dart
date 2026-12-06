@@ -201,11 +201,21 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     await _player.setAudioSource(source, initialPosition: position);
   }
 
-  Future<void> setLiveAudioSource(String url, MediaItem item) async {
-    debugPrint('Setting live audio source: $url');
+  Duration? _liveInitialPosition;
+  bool _liveLooping = false;
+
+  Future<void> setLiveAudioSource(
+    String url,
+    MediaItem item, {
+    Duration? initialPosition,
+    bool isLooping = false,
+  }) async {
+    debugPrint('Setting live audio source: $url (offset=$initialPosition, loop=$isLooping)');
     _currentUrl = url;
     _currentMediaItem = item;
-    _lastPosition = Duration.zero;
+    _lastPosition = initialPosition ?? Duration.zero;
+    _liveInitialPosition = initialPosition;
+    _liveLooping = isLooping;
     _liveSourceSetAt = DateTime.now();
     mediaItem.add(item);
 
@@ -214,15 +224,17 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
 
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        await _player.setLoopMode(LoopMode.off);
-        final freshUrl =
-            '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
+        await _player.setLoopMode(isLooping ? LoopMode.one : LoopMode.off);
+        final freshUrl = initialPosition != null
+            ? safeUrl
+            : '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
         await _player
             .setAudioSource(
               AudioSource.uri(
                 Uri.parse(freshUrl),
                 tag: item,
               ),
+              initialPosition: initialPosition,
             )
             .timeout(const Duration(seconds: 9));
         debugPrint('Live audio source set successfully (attempt ${attempt + 1})');
@@ -277,13 +289,19 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     try {
-      // For live radio, reconnect fresh to the live edge on resume so stale buffered audio never replays
+      // For live radio (non-restream), reconnect fresh to the live edge on resume
       if (_currentMediaItem?.id == 'livestream' &&
           _currentUrl != null &&
+          _liveInitialPosition == null &&
           !_player.playing &&
           _liveSourceSetAt != null &&
           DateTime.now().difference(_liveSourceSetAt!) > const Duration(seconds: 3)) {
-        await setLiveAudioSource(_currentUrl!, _currentMediaItem!);
+        await setLiveAudioSource(
+          _currentUrl!,
+          _currentMediaItem!,
+          initialPosition: _liveInitialPosition,
+          isLooping: _liveLooping,
+        );
       }
       await _player.play();
     } catch (e) {

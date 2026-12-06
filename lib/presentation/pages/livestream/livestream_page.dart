@@ -88,6 +88,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   String? _broadcastTitle;
   String? _streamUrl;
   String _streamSourceLabel = 'Citygate Radio';
+  bool _isRadioRestream = false;
+  int _restreamOffsetSeconds = 0;
+  bool _isRadioLooping = false;
   int _listenerCount = 0;
   Timer? _statusPollTimer;
   final Map<String, int> _reactionCounts = {
@@ -266,6 +269,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         final title = data['title']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
         final rawSource = data['source']?.toString().trim().toLowerCase() ?? '';
+        final isRestream = data['is_restream'] == true;
+        final offsetSec = (data['offset_seconds'] as num?)?.toInt() ?? 0;
+        final isLooping = data['is_looping'] == true;
         final rawReactions = data['reactions'];
         if (mounted) {
           setState(() {
@@ -273,6 +279,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             _streamUrl = url;
             _streamSourceLabel =
                 rawSource == 'mixlr' ? 'Mixlr' : 'Citygate Radio';
+            _isRadioRestream = isRestream;
+            _restreamOffsetSeconds = offsetSec;
+            _isRadioLooping = isLooping;
             _broadcastTitle = (title != null && title.isNotEmpty)
                 ? title
                 : 'Citygate Radio';
@@ -783,6 +792,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     _streamUrl!,
                     title: _broadcastTitle ?? 'Citygate Radio',
                     subtitle: 'Citygate Radio',
+                    initialPosition: _isRadioRestream && _restreamOffsetSeconds > 0
+                        ? Duration(seconds: _restreamOffsetSeconds)
+                        : null,
+                    isLooping: _isRadioRestream && _isRadioLooping,
                   );
                 } catch (_) {
                   if (mounted) {

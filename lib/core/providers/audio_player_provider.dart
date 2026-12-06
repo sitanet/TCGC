@@ -1007,6 +1007,8 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     String title = 'Live Broadcast',
     String subtitle = 'The CityGate Church',
     String? artworkUrl,
+    Duration? initialPosition,
+    bool isLooping = false,
   }) async {
     _errorMessage = null;
     _isLiveStream = true;
@@ -1050,17 +1052,27 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         try {
           await _audioHandler!.stop().timeout(const Duration(seconds: 2));
         } catch (_) {}
-        await _audioHandler!.setLiveAudioSource(fixedUrl, mediaItem);
+        await _audioHandler!.setLiveAudioSource(
+          fixedUrl,
+          mediaItem,
+          initialPosition: initialPosition,
+          isLooping: isLooping,
+        );
         await _audioHandler!.play();
       } else if (_fallbackPlayer != null) {
         try {
           await _fallbackPlayer!.stop().timeout(const Duration(seconds: 2));
         } catch (_) {}
-        await _fallbackPlayer!.setLoopMode(LoopMode.off);
+        await _fallbackPlayer!.setLoopMode(isLooping ? LoopMode.one : LoopMode.off);
         final sep = fixedUrl.contains('?') ? '&' : '?';
-        final freshUrl = '$fixedUrl${sep}_t=${DateTime.now().millisecondsSinceEpoch}';
+        final freshUrl = initialPosition != null
+            ? fixedUrl
+            : '$fixedUrl${sep}_t=${DateTime.now().millisecondsSinceEpoch}';
         await _fallbackPlayer!
-            .setAudioSource(AudioSource.uri(Uri.parse(freshUrl)))
+            .setAudioSource(
+              AudioSource.uri(Uri.parse(freshUrl)),
+              initialPosition: initialPosition,
+            )
             .timeout(const Duration(seconds: 10));
         await _fallbackPlayer!.play();
       }
