@@ -1257,9 +1257,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   Widget _buildLiveChatCard(bool isDark) {
     final auth = ref.watch(authChangeNotifierProvider);
     final allMsgs = _radioChatMessages;
-    // Show only latest 5 messages in compact stream so older ones auto-hide when busy
-    final visibleMsgs = allMsgs.length > 5
-        ? allMsgs.sublist(allMsgs.length - 5)
+    final visibleMsgs = allMsgs.length > 25
+        ? allMsgs.sublist(allMsgs.length - 25)
         : allMsgs;
 
     return Container(
@@ -1355,16 +1354,23 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ),
                 )
               else
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.white, Colors.white],
-                    stops: [0.0, 0.22, 1.0],
-                  ).createShader(bounds),
-                  blendMode: BlendMode.dstIn,
-                  child: Column(
-                    children: visibleMsgs.map((msg) {
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: 120,
+                    maxHeight: 280,
+                  ),
+                  child: ShaderMask(
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.white, Colors.white],
+                      stops: [0.0, 0.08, 1.0],
+                    ).createShader(bounds),
+                    blendMode: BlendMode.dstIn,
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      child: Column(
+                        children: visibleMsgs.map((msg) {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 7),
                         child: Row(
@@ -1425,9 +1431,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                         ),
                       );
                     }).toList(),
+                      ),
+                    ),
                   ),
                 ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
