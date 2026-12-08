@@ -1001,6 +1001,18 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Livestream support
   bool _isLiveStream = false;
   bool get isLiveStream => _isLiveStream;
+  double _radioVolume = 1.3;
+  double get radioVolume => _radioVolume;
+
+  Future<void> setRadioVolume(double level) async {
+    _radioVolume = level.clamp(0.0, 2.0);
+    if (_useAudioService && _audioHandler != null) {
+      await _audioHandler!.setVolumeAndBoost(_radioVolume);
+    } else if (_fallbackPlayer != null) {
+      await _fallbackPlayer!.setVolume(_radioVolume.clamp(0.0, 1.0));
+    }
+    notifyListeners();
+  }
 
   Future<void> playLiveStream(
     String streamUrl, {
@@ -1058,6 +1070,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           initialPosition: initialPosition,
           isLooping: isLooping,
         );
+        await _audioHandler!.setVolumeAndBoost(_radioVolume);
         await _audioHandler!.play();
       } else if (_fallbackPlayer != null) {
         try {
@@ -1092,6 +1105,9 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> stopLiveStream() async {
     if (_isLiveStream) {
+      if (_useAudioService && _audioHandler != null) {
+        await _audioHandler!.setVolumeAndBoost(1.0);
+      }
       await stop();
       _isLiveStream = false;
       _currentSermon = null;

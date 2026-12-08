@@ -901,6 +901,77 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          // Volume & Audio Boost Slider
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.10),
+              ),
+            ),
+            child: Row(
+              children: [
+                GestureDetector(
+                  onTap: () {
+                    final next = audioProvider.radioVolume > 0 ? 0.0 : 1.3;
+                    audioProvider.setRadioVolume(next);
+                  },
+                  child: Icon(
+                    audioProvider.radioVolume <= 0.01
+                        ? Icons.volume_off_rounded
+                        : (audioProvider.radioVolume > 1.05
+                            ? Icons.volume_up_rounded
+                            : Icons.volume_down_rounded),
+                    color: AppColors.primaryGold,
+                    size: 20,
+                  ),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3.5,
+                      thumbShape:
+                          const RoundSliderThumbShape(enabledThumbRadius: 7),
+                      overlayShape:
+                          const RoundSliderOverlayShape(overlayRadius: 14),
+                      activeTrackColor: AppColors.primaryGold,
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
+                      thumbColor: const Color(0xFFFFE082),
+                    ),
+                    child: Slider(
+                      value: audioProvider.radioVolume,
+                      min: 0.0,
+                      max: 2.0,
+                      onChanged: (val) => audioProvider.setRadioVolume(val),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: audioProvider.radioVolume > 1.05
+                        ? AppColors.primaryGold.withValues(alpha: 0.22)
+                        : Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '${(audioProvider.radioVolume * 100).round()}%',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: audioProvider.radioVolume > 1.05
+                          ? const Color(0xFFFFE082)
+                          : Colors.white70,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
               ),
             ),

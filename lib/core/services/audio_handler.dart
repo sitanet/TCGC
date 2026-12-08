@@ -5,7 +5,13 @@ import 'package:just_audio/just_audio.dart';
 import 'seamless_audio_source.dart';
 
 class MyAudioHandler extends BaseAudioHandler with SeekHandler {
-  final AudioPlayer _player = AudioPlayer(
+  final AndroidLoudnessEnhancer _loudnessEnhancer = AndroidLoudnessEnhancer();
+  late final AudioPlayer _player = AudioPlayer(
+    audioPipeline: AudioPipeline(
+      androidAudioEffects: defaultTargetPlatform == TargetPlatform.android
+          ? [_loudnessEnhancer]
+          : [],
+    ),
     audioLoadConfiguration: const AudioLoadConfiguration(
       androidLoadControl: AndroidLoadControl(
         minBufferDuration: Duration(seconds: 15),
@@ -28,6 +34,28 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   bool _pausedByInterruption = false;
 
   AudioPlayer get player => _player;
+
+  Future<void> setVolumeAndBoost(double level) async {
+    final clamped = level.clamp(0.0, 2.0);
+    if (clamped <= 1.0) {
+      await _player.setVolume(clamped);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          await _loudnessEnhancer.setEnabled(false);
+          await _loudnessEnhancer.setTargetGain(0.0);
+        } catch (_) {}
+      }
+    } else {
+      await _player.setVolume(1.0);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final gainDb = (clamped - 1.0) * 12.0; // Up to +12 dB boost
+          await _loudnessEnhancer.setEnabled(true);
+          await _loudnessEnhancer.setTargetGain(gainDb);
+        } catch (_) {}
+      }
+    }
+  }
 
   MyAudioHandler() {
     _initAudioSession();
