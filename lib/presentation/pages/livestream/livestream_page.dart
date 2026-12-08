@@ -87,6 +87,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _isCheckingStatus = true;
   String? _broadcastTitle;
   String? _streamUrl;
+  String? _broadcastThumbnailUrl;
+  bool _hasCustomThumbnail = false;
   String _streamSourceLabel = 'Citygate Radio';
   bool _isRadioRestream = false;
   int _restreamOffsetSeconds = 0;
@@ -281,6 +283,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         final title = data['title']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
         final rawSource = data['source']?.toString().trim().toLowerCase() ?? '';
+        final thumbUrl = data['thumbnail_url']?.toString().trim();
+        final hasCustomThumb = data['has_custom_thumbnail'] == true;
         final isRestream = data['is_restream'] == true;
         final offsetSec = (data['offset_seconds'] as num?)?.toInt() ?? 0;
         final isLooping = data['is_looping'] == true;
@@ -289,6 +293,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           setState(() {
             _isLive = isLive && url != null && url.isNotEmpty;
             _streamUrl = url;
+            _broadcastThumbnailUrl =
+                (thumbUrl != null && thumbUrl.isNotEmpty) ? thumbUrl : null;
+            _hasCustomThumbnail = hasCustomThumb;
             _streamSourceLabel =
                 rawSource == 'mixlr' ? 'Mixlr' : 'Citygate Radio';
             _isRadioRestream = isRestream;
@@ -716,13 +723,42 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                           width: 2.2,
                         ),
                       ),
-                      child: isPlayingThis
-                          ? _buildAnimatedEqualizer()
-                          : Icon(
-                              _isLive ? Icons.podcasts_rounded : Icons.radio_rounded,
-                              size: 50,
-                              color: AppColors.primaryGold,
-                            ),
+                      child: ClipOval(
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            if (_hasCustomThumbnail &&
+                                _broadcastThumbnailUrl != null)
+                              Positioned.fill(
+                                child: Image.network(
+                                  _broadcastThumbnailUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const SizedBox.shrink(),
+                                ),
+                              ),
+                            if (isPlayingThis &&
+                                _hasCustomThumbnail &&
+                                _broadcastThumbnailUrl != null)
+                              Positioned.fill(
+                                child: Container(
+                                  color: Colors.black.withValues(alpha: 0.38),
+                                ),
+                              ),
+                            if (isPlayingThis)
+                              _buildAnimatedEqualizer()
+                            else if (!_hasCustomThumbnail ||
+                                _broadcastThumbnailUrl == null)
+                              Icon(
+                                _isLive
+                                    ? Icons.podcasts_rounded
+                                    : Icons.radio_rounded,
+                                size: 50,
+                                color: AppColors.primaryGold,
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -804,6 +840,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     _streamUrl!,
                     title: _broadcastTitle ?? 'Citygate Radio',
                     subtitle: 'Citygate Radio',
+                    artworkUrl: _broadcastThumbnailUrl,
                     initialPosition: _isRadioRestream && _restreamOffsetSeconds > 0
                         ? Duration(seconds: _restreamOffsetSeconds)
                         : null,
