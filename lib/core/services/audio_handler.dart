@@ -49,7 +49,7 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.setVolume(1.0);
       if (defaultTargetPlatform == TargetPlatform.android) {
         try {
-          final gainDb = (clamped - 1.0) * 12.0; // Up to +12 dB boost
+          final gainDb = (clamped - 1.0) * 22.0; // Up to +22 dB solid boost
           await _loudnessEnhancer.setEnabled(true);
           await _loudnessEnhancer.setTargetGain(gainDb);
         } catch (_) {}

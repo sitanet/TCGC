@@ -1001,7 +1001,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Livestream support
   bool _isLiveStream = false;
   bool get isLiveStream => _isLiveStream;
-  double _radioVolume = 1.3;
+  double _radioVolume = 1.5;
   double get radioVolume => _radioVolume;
 
   Future<void> setRadioVolume(double level) async {

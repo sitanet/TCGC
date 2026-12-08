@@ -916,7 +916,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               children: [
                 GestureDetector(
                   onTap: () {
-                    final next = audioProvider.radioVolume > 0 ? 0.0 : 1.3;
+                    final next = audioProvider.radioVolume > 0 ? 0.0 : 1.5;
                     audioProvider.setRadioVolume(next);
                   },
                   child: Icon(
