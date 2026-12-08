@@ -470,7 +470,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     isDark: isDark,
                     icon: Icons.library_music_rounded,
                     title: 'Past Messages',
-                    subtitle: 'Sermon library',
+                    subtitle: 'Messages library',
                     onTap: () {
                       HapticFeedback.lightImpact();
                       ref.read(mainTabIndexProvider.notifier).state = 1;
