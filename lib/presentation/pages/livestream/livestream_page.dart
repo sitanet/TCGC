@@ -108,6 +108,25 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _showLiveChat = true;
   bool _showAllPeople = false;
   bool _chatSending = false;
+  bool _showChatEmojis = false;
+  static const List<String> _chatEmojis = [
+    '🙏',
+    '🔥',
+    '❤️',
+    '🙌',
+    '👏',
+    '✨',
+    '😊',
+    '😂',
+    '😭',
+    '🕊️',
+    '💯',
+    '🎶',
+    '⛪',
+    '📖',
+    '💪',
+    '🎉',
+  ];
   List<_RadioListener> _radioListeners = [];
   int _radioGuestCount = 0;
   List<_RadioChatMessage> _radioChatMessages = [];
@@ -143,14 +162,16 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     _fetchLiveStatus();
     _fetchRadioChat();
     _statusPollTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      const Duration(seconds: 15),
       (_) {
         _fetchLiveStatus(silent: true);
-        _fetchRadioChat();
+        if (_isLive) {
+          _fetchRadioChat();
+        }
       },
     );
     _radioHeartbeatTimer = Timer.periodic(
-      const Duration(seconds: 15),
+      const Duration(seconds: 45),
       (_) => _sendRadioHeartbeat(),
     );
     WidgetsBinding.instance
@@ -213,6 +234,19 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         });
       }
     } catch (_) {}
+  }
+
+  void _insertChatEmoji(String emoji) {
+    HapticFeedback.selectionClick();
+    final text = _chatController.text;
+    final sel = _chatController.selection;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    final updated = text.replaceRange(start, end, emoji);
+    _chatController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
   }
 
   Future<void> _sendLiveChatMessage() async {
@@ -1543,9 +1577,60 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     ),
                   ),
                 ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+              // Quick reaction emojis in chat
+              SizedBox(
+                height: 32,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _showChatEmojis ? _chatEmojis.length : 8,
+                  separatorBuilder: (_, __) => const SizedBox(width: 6),
+                  itemBuilder: (context, idx) {
+                    final emoji = _chatEmojis[idx];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => _insertChatEmoji(emoji),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : const Color(0xFFF6F4EF),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          emoji,
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                        minWidth: 34, minHeight: 34),
+                    icon: Icon(
+                      _showChatEmojis
+                          ? Icons.keyboard_alt_outlined
+                          : Icons.emoji_emotions_outlined,
+                      size: 21,
+                      color: _showChatEmojis
+                          ? AppColors.primaryGold
+                          : (isDark ? Colors.white60 : Colors.black54),
+                    ),
+                    tooltip: 'More emojis',
+                    onPressed: () {
+                      setState(() => _showChatEmojis = !_showChatEmojis);
+                    },
+                  ),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: TextField(
                       controller: _chatController,

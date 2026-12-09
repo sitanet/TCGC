@@ -131,7 +131,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     _homeScrollController.addListener(_onHomeScroll);
     _loadActiveRestream();
     _loadMixlrLiveStatus();
-    _liveStatusTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _liveStatusTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (mounted) _loadMixlrLiveStatus();
     });
     // Load data after first frame
@@ -277,7 +277,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   Future<void> _loadData({bool forceRefresh = false}) async {
     _loadActiveRestream();
     _loadMixlrLiveStatus();
-    _liveStatusTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _liveStatusTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (mounted) _loadMixlrLiveStatus();
     });
     if (!mounted) return;

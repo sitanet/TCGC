@@ -15,8 +15,8 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     ),
     audioLoadConfiguration: const AudioLoadConfiguration(
       androidLoadControl: AndroidLoadControl(
-        minBufferDuration: Duration(seconds: 15),
-        maxBufferDuration: Duration(seconds: 60),
+        minBufferDuration: Duration(seconds: 8),
+        maxBufferDuration: Duration(seconds: 25),
         bufferForPlaybackDuration: Duration(milliseconds: 100),
         bufferForPlaybackAfterRebufferDuration: Duration(seconds: 2),
         prioritizeTimeOverSizeThresholds: true,
