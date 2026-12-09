@@ -262,9 +262,17 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
                 Uri.parse(freshUrl),
                 tag: item,
               ),
-              initialPosition: initialPosition,
             )
-            .timeout(const Duration(seconds: 9));
+            .timeout(const Duration(seconds: 16));
+        if (initialPosition != null && initialPosition > Duration.zero) {
+          try {
+            await _player
+                .seek(initialPosition)
+                .timeout(const Duration(seconds: 6));
+          } catch (seekErr) {
+            debugPrint('Live initial seek skipped: $seekErr');
+          }
+        }
         debugPrint('Live audio source set successfully (attempt ${attempt + 1})');
         return;
       } catch (e, st) {
