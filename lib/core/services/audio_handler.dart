@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
@@ -64,6 +65,10 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.processingStateStream.listen((state) {
       debugPrint('Audio processing state: $state');
       if (state == ProcessingState.completed) {
+        if (_isLiveMode && !_liveLooping && !_userStoppedLive) {
+          _scheduleLiveReconnect('stream completed unexpectedly');
+          return;
+        }
         // Don't call stop() - just update state, keep notification visible
         _player.pause();
         if (_player.duration != null && _player.duration! > Duration.zero) {
@@ -77,12 +82,15 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
       _lastPosition = position;
     });
     
-    // Listen for errors
+    // Listen for errors and auto-reconnect live radio streams
     _player.playbackEventStream.listen(
       (event) {},
       onError: (Object e, StackTrace st) {
         debugPrint('Audio playback error: $e');
         debugPrint('Stack: $st');
+        if (_isLiveMode && !_userStoppedLive) {
+          _scheduleLiveReconnect('playback error: $e');
+        }
       },
     );
   }
@@ -185,6 +193,8 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> setAudioSource(String url, MediaItem item) async {
+    _isLiveMode = false;
+    _liveReconnectTimer?.cancel();
     debugPrint('Setting audio source: $url');
     _currentUrl = url;
     _currentMediaItem = item;
@@ -201,6 +211,8 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> setAudioSourceWithPosition(String url, MediaItem item, Duration position) async {
+    _isLiveMode = false;
+    _liveReconnectTimer?.cancel();
     debugPrint('Setting audio source with position: $url at $position');
     _currentUrl = url;
     _currentMediaItem = item;
@@ -231,14 +243,60 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Duration? _liveInitialPosition;
   bool _liveLooping = false;
+  bool _isLiveMode = false;
+  bool _userStoppedLive = false;
+  bool _isReconnectingLive = false;
+  int _liveReconnectAttempts = 0;
+  Timer? _liveReconnectTimer;
+
+  void _scheduleLiveReconnect(String reason) {
+    if (!_isLiveMode || _userStoppedLive || _isReconnectingLive) return;
+    if (_currentUrl == null || _currentMediaItem == null) return;
+    if (_liveReconnectAttempts >= 5) {
+      debugPrint('Live radio max reconnect attempts reached ($reason)');
+      return;
+    }
+    _liveReconnectTimer?.cancel();
+    final delaySec = 2 + _liveReconnectAttempts;
+    _liveReconnectAttempts++;
+    debugPrint('Scheduling live radio reconnect #$_liveReconnectAttempts in ${delaySec}s ($reason)');
+    _liveReconnectTimer = Timer(Duration(seconds: delaySec), () async {
+      if (!_isLiveMode || _userStoppedLive || _currentUrl == null || _currentMediaItem == null) {
+        return;
+      }
+      _isReconnectingLive = true;
+      try {
+        final resumePos = _liveInitialPosition != null ? _lastPosition : null;
+        await setLiveAudioSource(
+          _currentUrl!,
+          _currentMediaItem!,
+          initialPosition: resumePos,
+          isLooping: _liveLooping,
+          resetAttempts: false,
+        );
+        await _player.play();
+        _liveReconnectAttempts = 0;
+        debugPrint('Live radio reconnected successfully');
+      } catch (e) {
+        debugPrint('Live radio reconnect attempt failed: $e');
+      } finally {
+        _isReconnectingLive = false;
+      }
+    });
+  }
 
   Future<void> setLiveAudioSource(
     String url,
     MediaItem item, {
     Duration? initialPosition,
     bool isLooping = false,
+    bool resetAttempts = true,
   }) async {
     debugPrint('Setting live audio source: $url (offset=$initialPosition, loop=$isLooping)');
+    _isLiveMode = true;
+    _userStoppedLive = false;
+    _liveReconnectTimer?.cancel();
+    if (resetAttempts) _liveReconnectAttempts = 0;
     _currentUrl = url;
     _currentMediaItem = item;
     _lastPosition = initialPosition ?? Duration.zero;
@@ -361,6 +419,8 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> pause() async {
     _pausedByInterruption = false;
+    _userStoppedLive = true;
+    _liveReconnectTimer?.cancel();
     _lastPosition = _player.position; // Save position before pause
     await _player.pause();
   }
@@ -368,6 +428,9 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> stop() async {
     _pausedByInterruption = false;
+    _isLiveMode = false;
+    _userStoppedLive = true;
+    _liveReconnectTimer?.cancel();
     _lastPosition = _player.position; // Save position before stop
     try {
       await _player.stop();

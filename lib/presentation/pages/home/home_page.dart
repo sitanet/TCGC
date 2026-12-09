@@ -79,6 +79,9 @@ class _HomePageState extends ConsumerState<HomePage> {
   static String? _staticLiveStreamUrl;
   static String? _staticLiveSource;
   static int _staticLiveListeners = 0;
+  static String? _staticLiveThumbnailUrl;
+  static int _staticLiveOffsetSeconds = 0;
+  static bool _staticLiveIsLooping = false;
 
   List<Sermon> _sermons = [];
   List<BeginnerCategory> _beginnerCategories = [];
@@ -92,6 +95,10 @@ class _HomePageState extends ConsumerState<HomePage> {
   String? _liveStreamUrl;
   String? _liveSource;
   int _liveListenerCount = 0;
+  String? _liveThumbnailUrl;
+  int _liveOffsetSeconds = 0;
+  bool _liveIsLooping = false;
+  Timer? _liveStatusTimer;
   bool _isLoading = true;
   bool _isFabMenuOpen = true;
   late final ScrollController _homeScrollController;
@@ -106,6 +113,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     _liveStreamUrl = _staticLiveStreamUrl;
     _liveSource = _staticLiveSource;
     _liveListenerCount = _staticLiveListeners;
+    _liveThumbnailUrl = _staticLiveThumbnailUrl;
+    _liveOffsetSeconds = _staticLiveOffsetSeconds;
+    _liveIsLooping = _staticLiveIsLooping;
     // 1. Immediately show cached data from memory if previously loaded (instant 0ms)
     if (_staticSermons.isNotEmpty) {
       _sermons = _staticSermons;
@@ -121,6 +131,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     _homeScrollController.addListener(_onHomeScroll);
     _loadActiveRestream();
     _loadMixlrLiveStatus();
+    _liveStatusTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) _loadMixlrLiveStatus();
+    });
     // Load data after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initServices();
@@ -191,12 +204,18 @@ class _HomePageState extends ConsumerState<HomePage> {
         final streamUrl = data['stream_url']?.toString().trim();
         final source = data['source']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
+        final thumbUrl = data['thumbnail_url']?.toString().trim();
+        final offsetSec = (data['offset_seconds'] as num?)?.toInt() ?? 0;
+        final isLooping = data['is_looping'] == true;
 
         _staticIsMixlrLive = isLive;
         _staticMixlrTitle = title;
         _staticLiveStreamUrl = streamUrl;
         _staticLiveSource = source;
         _staticLiveListeners = listeners;
+        _staticLiveThumbnailUrl = (thumbUrl != null && thumbUrl.isNotEmpty) ? thumbUrl : null;
+        _staticLiveOffsetSeconds = offsetSec;
+        _staticLiveIsLooping = isLooping;
         if (mounted) {
           setState(() {
             _isMixlrLive = isLive;
@@ -204,6 +223,9 @@ class _HomePageState extends ConsumerState<HomePage> {
             _liveStreamUrl = streamUrl;
             _liveSource = source;
             _liveListenerCount = listeners;
+            _liveThumbnailUrl = _staticLiveThumbnailUrl;
+            _liveOffsetSeconds = offsetSec;
+            _liveIsLooping = isLooping;
           });
         }
         return;
@@ -255,6 +277,9 @@ class _HomePageState extends ConsumerState<HomePage> {
   Future<void> _loadData({bool forceRefresh = false}) async {
     _loadActiveRestream();
     _loadMixlrLiveStatus();
+    _liveStatusTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) _loadMixlrLiveStatus();
+    });
     if (!mounted) return;
     // Only show full loading spinner if we have NO cached data at all
     if (_sermons.isEmpty && _staticSermons.isEmpty) {
@@ -561,6 +586,7 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   void dispose() {
+    _liveStatusTimer?.cancel();
     _homeScrollController.removeListener(_onHomeScroll);
     _homeScrollController.dispose();
     super.dispose();
@@ -1279,7 +1305,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       HapticFeedback.mediumImpact();
       ref.read(liveStreamSubTabIndexProvider.notifier).state = 0;
       ref.read(mainTabIndexProvider.notifier).state = 2;
-      if (_liveSource == 'icecast' &&
+      if ((_liveSource == 'icecast' || _liveSource == 'radio_restream') &&
           _liveStreamUrl != null &&
           _liveStreamUrl!.isNotEmpty) {
         final audioProvider = ref.read(audioPlayerChangeNotifierProvider);
@@ -1288,6 +1314,11 @@ class _HomePageState extends ConsumerState<HomePage> {
             _liveStreamUrl!,
             title: _mixlrTitle ?? 'Citygate Radio',
             subtitle: 'Citygate Radio',
+            artworkUrl: _liveThumbnailUrl,
+            initialPosition: _liveSource == 'radio_restream' && _liveOffsetSeconds > 0
+                ? Duration(seconds: _liveOffsetSeconds)
+                : null,
+            isLooping: _liveSource == 'radio_restream' && _liveIsLooping,
           );
         }
       }
