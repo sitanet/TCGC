@@ -63,6 +63,30 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
   Timer? _recordTimer;
   String? _recordingPath;
   bool _hasText = false;
+  bool _showEmojiPicker = false;
+  static const List<String> _chatEmojis = [
+    '🙏', '🔥', '❤️', '🙌', '👏', '👍', '😂', '🥹',
+    '😭', '🕊️', '✨', '💯', '😍', '🤩', '😊', '🤗',
+    '🫶', '🤝', '🎉', '🥳', '🎶', '⛪', '📖', '💪',
+    '💃', '🕺', '🎺', '🎹', '🥁', '🎤', '🌟', '⭐',
+    '💛', '🧡', '💜', '💙', '💚', '🤍', '💖', '💕',
+    '👑', '🌈', '☀️', '🌅', '🌿', '🌸', '🌺', '🌹',
+    '👌', '✌️', '☝️', '🤲', '🙇', '🧎', '🔊', '🎧',
+    '📻', '✍️', '📝', '💬', '🗣️', '🔔', '🎊', '😇',
+  ];
+
+  void _insertChatEmoji(String emoji) {
+    HapticFeedback.selectionClick();
+    final text = _textController.text;
+    final sel = _textController.selection;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    final updated = text.replaceRange(start, end, emoji);
+    _textController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
+  }
 
   AudioPlayer? _voicePlayer;
   int? _playingVoiceMsgId;
@@ -4015,7 +4039,33 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _showEmojiPicker = !_showEmojiPicker);
+                      },
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: _showEmojiPicker
+                              ? AppColors.primaryGold.withValues(alpha: 0.2)
+                              : (isDark ? AppColors.backgroundDark : const Color(0xFFF5F5F5)),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          _showEmojiPicker
+                              ? Icons.keyboard_alt_outlined
+                              : Icons.emoji_emotions_outlined,
+                          color: _showEmojiPicker
+                              ? AppColors.primaryGold
+                              : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
@@ -4079,6 +4129,37 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
                   ],
                 ),
         ),
+          if (_showEmojiPicker)
+            Container(
+              height: 155,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.cardDark : Colors.white,
+                border: Border(
+                  top: BorderSide(
+                    color: isDark ? Colors.white12 : Colors.black12,
+                  ),
+                ),
+              ),
+              child: GridView.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 8,
+                  mainAxisSpacing: 6,
+                  crossAxisSpacing: 6,
+                ),
+                itemCount: _chatEmojis.length,
+                itemBuilder: (context, idx) {
+                  final emoji = _chatEmojis[idx];
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _insertChatEmoji(emoji),
+                    child: Center(
+                      child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
@@ -4104,31 +4185,37 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
             ),
             const SizedBox(height: 16),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: ['👍', '❤️', '🙏', '🔥', '😂', '👏'].map((emoji) {
-                  final isReacted = msg.reactions.any((r) => r.emoji == emoji && r.reacted);
-                  return GestureDetector(
-                    onTap: () {
-                      Navigator.pop(context);
-                      ref.read(communityChangeNotifierProvider).toggleReaction(msg.id, emoji);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: isReacted
-                            ? AppColors.primaryGold.withValues(alpha: 0.22)
-                            : (isDark ? AppColors.backgroundDark : const Color(0xFFF5F5F5)),
-                        shape: BoxShape.circle,
-                        border: isReacted
-                            ? Border.all(color: AppColors.primaryGold, width: 1.5)
-                            : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: SizedBox(
+                height: 52,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: 32,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final emoji = _chatEmojis[idx];
+                    final isReacted = msg.reactions.any((r) => r.emoji == emoji && r.reacted);
+                    return GestureDetector(
+                      onTap: () {
+                        Navigator.pop(context);
+                        ref.read(communityChangeNotifierProvider).toggleReaction(msg.id, emoji);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: isReacted
+                              ? AppColors.primaryGold.withValues(alpha: 0.22)
+                              : (isDark ? AppColors.backgroundDark : const Color(0xFFF5F5F5)),
+                          shape: BoxShape.circle,
+                          border: isReacted
+                              ? Border.all(color: AppColors.primaryGold, width: 1.5)
+                              : null,
+                        ),
+                        child: Text(emoji, style: const TextStyle(fontSize: 22)),
                       ),
-                      child: Text(emoji, style: const TextStyle(fontSize: 22)),
-                    ),
-                  );
-                }).toList(),
+                    );
+                  },
+                ),
               ),
             ),
             const SizedBox(height: 8),

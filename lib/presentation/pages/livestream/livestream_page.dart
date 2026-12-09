@@ -110,22 +110,14 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _chatSending = false;
   bool _showChatEmojis = false;
   static const List<String> _chatEmojis = [
-    '🙏',
-    '🔥',
-    '❤️',
-    '🙌',
-    '👏',
-    '✨',
-    '😊',
-    '😂',
-    '😭',
-    '🕊️',
-    '💯',
-    '🎶',
-    '⛪',
-    '📖',
-    '💪',
-    '🎉',
+    '🙏', '🔥', '❤️', '🙌', '👏', '✨', '😊', '😂',
+    '🥹', '😭', '🕊️', '💯', '🎶', '⛪', '📖', '💪',
+    '🎉', '🥳', '😍', '🤩', '😇', '🤗', '🫶', '🤝',
+    '💃', '🕺', '🎺', '🎹', '🥁', '🎤', '🌟', '⭐',
+    '💛', '🧡', '💜', '💙', '💚', '🤍', '💖', '💕',
+    '👑', '🌈', '☀️', '🌅', '🌿', '🌸', '🌺', '🌹',
+    '👍', '👌', '✌️', '☝️', '🤲', '🙇', '🧎', '🔊',
+    '🎧', '📻', '✍️', '📝', '💬', '🗣️', '🔔', '🎊',
   ];
   List<_RadioListener> _radioListeners = [];
   int _radioGuestCount = 0;
@@ -1578,12 +1570,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ),
                 ),
               const SizedBox(height: 8),
-              // Quick reaction emojis in chat
+              // Quick reaction emojis in chat (always visible)
               SizedBox(
                 height: 32,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  itemCount: _showChatEmojis ? _chatEmojis.length : 8,
+                  itemCount: 12,
                   separatorBuilder: (_, __) => const SizedBox(width: 6),
                   itemBuilder: (context, idx) {
                     final emoji = _chatEmojis[idx];
@@ -1608,6 +1600,44 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   },
                 ),
               ),
+              if (_showChatEmojis) ...[
+                const SizedBox(height: 8),
+                Container(
+                  height: 148,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : const Color(0xFFF6F4EF),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isDark ? Colors.white12 : Colors.black12,
+                    ),
+                  ),
+                  child: GridView.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 8,
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                    ),
+                    itemCount: _chatEmojis.length,
+                    itemBuilder: (context, idx) {
+                      final emoji = _chatEmojis[idx];
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _insertChatEmoji(emoji),
+                        child: Center(
+                          child: Text(
+                            emoji,
+                            style: const TextStyle(fontSize: 20),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: [
