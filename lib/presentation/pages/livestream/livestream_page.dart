@@ -87,6 +87,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _isCheckingStatus = true;
   String? _broadcastTitle;
   String? _streamUrl;
+  String? _lowStreamUrl;
+  bool _dataSaverEnabled = false;
+  int _pollTick = 0;
   String? _broadcastThumbnailUrl;
   bool _hasCustomThumbnail = false;
   String _streamSourceLabel = 'Citygate Radio';
@@ -151,11 +154,19 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       },
     );
 
+    _loadDataSaverPref();
     _fetchLiveStatus();
     _fetchRadioChat();
     _statusPollTimer = Timer.periodic(
       const Duration(seconds: 15),
       (_) {
+        _pollTick++;
+        if (_dataSaverEnabled) {
+          if (_pollTick % 4 == 0) {
+            _fetchLiveStatus(silent: true);
+          }
+          return;
+        }
         _fetchLiveStatus(silent: true);
         if (_isLive) {
           _fetchRadioChat();
@@ -168,6 +179,45 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _sendRadioHeartbeat());
+  }
+
+  Future<void> _loadDataSaverPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool('radio_data_saver') ?? false;
+      if (mounted && saved != _dataSaverEnabled) {
+        setState(() => _dataSaverEnabled = saved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleDataSaver(bool value) async {
+    HapticFeedback.selectionClick();
+    setState(() => _dataSaverEnabled = value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('radio_data_saver', value);
+    } catch (_) {}
+    final audioProvider = ref.read(audioPlayerChangeNotifierProvider);
+    if (_isLive &&
+        audioProvider.isLiveStream &&
+        audioProvider.isPlaying &&
+        _lowStreamUrl != null &&
+        _lowStreamUrl!.isNotEmpty) {
+      final targetUrl = value ? _lowStreamUrl! : _streamUrl!;
+      try {
+        await audioProvider.playLiveStream(
+          targetUrl,
+          title: _broadcastTitle ?? 'Citygate Radio',
+          subtitle: 'Citygate Radio',
+          artworkUrl: _broadcastThumbnailUrl,
+          initialPosition: _isRadioRestream && _restreamOffsetSeconds > 0
+              ? Duration(seconds: _restreamOffsetSeconds)
+              : null,
+          isLooping: _isRadioRestream && _isRadioLooping,
+        );
+      } catch (_) {}
+    }
   }
 
   Future<String?> _getAuthToken() async {
@@ -306,6 +356,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         final isLive = data['is_live'] == true;
         final url = data['stream_url']?.toString().trim();
+        final lowUrl = data['low_stream_url']?.toString().trim();
         final title = data['title']?.toString().trim();
         final listeners = (data['listener_count'] as num?)?.toInt() ?? 0;
         final rawSource = data['source']?.toString().trim().toLowerCase() ?? '';
@@ -319,6 +370,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           setState(() {
             _isLive = isLive && url != null && url.isNotEmpty;
             _streamUrl = url;
+            _lowStreamUrl = (lowUrl != null && lowUrl.isNotEmpty) ? lowUrl : null;
             _broadcastThumbnailUrl =
                 (thumbUrl != null && thumbUrl.isNotEmpty) ? thumbUrl : null;
             _hasCustomThumbnail = hasCustomThumb;
@@ -862,8 +914,13 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   return;
                 }
                 try {
+                  final playUrl = (_dataSaverEnabled &&
+                          _lowStreamUrl != null &&
+                          _lowStreamUrl!.isNotEmpty)
+                      ? _lowStreamUrl!
+                      : _streamUrl!;
                   await audioProvider.playLiveStream(
-                    _streamUrl!,
+                    playUrl,
                     title: _broadcastTitle ?? 'Citygate Radio',
                     subtitle: 'Citygate Radio',
                     artworkUrl: _broadcastThumbnailUrl,
@@ -996,6 +1053,63 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Radio Data Saver Toggle
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _toggleDataSaver(!_dataSaverEnabled),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: _dataSaverEnabled
+                    ? Colors.greenAccent.withValues(alpha: 0.14)
+                    : Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _dataSaverEnabled
+                      ? Colors.greenAccent.withValues(alpha: 0.5)
+                      : Colors.white.withValues(alpha: 0.10),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.data_saver_on_rounded,
+                    size: 18,
+                    color: _dataSaverEnabled
+                        ? Colors.greenAccent
+                        : Colors.white60,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _dataSaverEnabled
+                          ? ((_lowStreamUrl != null && _lowStreamUrl!.isNotEmpty)
+                              ? 'Data Saver ON • 48 kbps low-data audio'
+                              : 'Data Saver ON • Reduced background data')
+                          : 'Data Saver (Use less mobile data)',
+                      style: TextStyle(
+                        color: _dataSaverEnabled
+                            ? Colors.greenAccent
+                            : Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 24,
+                    child: Switch(
+                      value: _dataSaverEnabled,
+                      onChanged: _toggleDataSaver,
+                      activeThumbColor: Colors.greenAccent,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
