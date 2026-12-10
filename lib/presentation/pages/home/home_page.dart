@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,7 +82,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   static String? _staticLiveThumbnailUrl;
   static int _staticLiveOffsetSeconds = 0;
   static bool _staticLiveIsLooping = false;
-  static bool _staticChristmasEffectEnabled = true;
 
   List<Sermon> _sermons = [];
   List<BeginnerCategory> _beginnerCategories = [];
@@ -100,7 +98,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   String? _liveThumbnailUrl;
   int _liveOffsetSeconds = 0;
   bool _liveIsLooping = false;
-  bool _christmasEffectEnabled = true;
   Timer? _liveStatusTimer;
   bool _isLoading = true;
   bool _isFabMenuOpen = true;
@@ -119,7 +116,6 @@ class _HomePageState extends ConsumerState<HomePage> {
     _liveThumbnailUrl = _staticLiveThumbnailUrl;
     _liveOffsetSeconds = _staticLiveOffsetSeconds;
     _liveIsLooping = _staticLiveIsLooping;
-    _christmasEffectEnabled = _staticChristmasEffectEnabled;
     // 1. Immediately show cached data from memory if previously loaded (instant 0ms)
     if (_staticSermons.isNotEmpty) {
       _sermons = _staticSermons;
@@ -135,12 +131,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     _homeScrollController.addListener(_onHomeScroll);
     _loadActiveRestream();
     _loadMixlrLiveStatus();
-    _loadChristmasEffectStatus();
     _liveStatusTimer = Timer.periodic(const Duration(seconds: 45), (_) {
-      if (mounted) {
-        _loadMixlrLiveStatus();
-        _loadChristmasEffectStatus();
-      }
+      if (mounted) _loadMixlrLiveStatus();
     });
     // Load data after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -186,22 +178,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
 
-
-  Future<void> _loadChristmasEffectStatus() async {
-    try {
-      final resp = await http
-          .get(Uri.parse('${ApiConstants.baseUrl}/christmas-effect/'))
-          .timeout(const Duration(seconds: 4));
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body) as Map<String, dynamic>;
-        final enabled = data['enabled'] == true;
-        _staticChristmasEffectEnabled = enabled;
-        if (mounted && enabled != _christmasEffectEnabled) {
-          setState(() => _christmasEffectEnabled = enabled);
-        }
-      }
-    } catch (_) {}
-  }
 
   Future<void> _loadActiveRestream() async {
     final result = await RestreamService().fetchActiveRestreamResult();
@@ -301,12 +277,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   Future<void> _loadData({bool forceRefresh = false}) async {
     _loadActiveRestream();
     _loadMixlrLiveStatus();
-    _loadChristmasEffectStatus();
     _liveStatusTimer = Timer.periodic(const Duration(seconds: 45), (_) {
-      if (mounted) {
-        _loadMixlrLiveStatus();
-        _loadChristmasEffectStatus();
-      }
+      if (mounted) _loadMixlrLiveStatus();
     });
     if (!mounted) return;
     // Only show full loading spinner if we have NO cached data at all
@@ -655,9 +627,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         statusBarBrightness: statusBarBrightness,
       ),
       child: Scaffold(
-        body: Stack(
-          children: [
-            RefreshIndicator(
+        body: RefreshIndicator(
           onRefresh: () => _loadData(forceRefresh: true),
           color: AppColors.primaryGold,
           child: SingleChildScrollView(
@@ -693,14 +663,6 @@ class _HomePageState extends ConsumerState<HomePage> {
               ],
             ),
           ),
-        ),
-            if (_christmasEffectEnabled)
-              const Positioned.fill(
-                child: IgnorePointer(
-                  child: _ChristmasSnowOverlay(),
-                ),
-              ),
-          ],
         ),
         floatingActionButton: Column(
           mainAxisSize: MainAxisSize.min,
@@ -3057,168 +3019,3 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-class _SnowParticle {
-  double x;
-  double y;
-  final double size;
-  final double speed;
-  final double swayPhase;
-  final double swaySpeed;
-  final double alpha;
-  final bool isCap;
-  double rotation;
-  final double rotSpeed;
-
-  _SnowParticle({
-    required this.x,
-    required this.y,
-    required this.size,
-    required this.speed,
-    required this.swayPhase,
-    required this.swaySpeed,
-    required this.alpha,
-    required this.isCap,
-    required this.rotation,
-    required this.rotSpeed,
-  });
-}
-
-class _ChristmasSnowOverlay extends StatefulWidget {
-  const _ChristmasSnowOverlay();
-
-  @override
-  State<_ChristmasSnowOverlay> createState() => _ChristmasSnowOverlayState();
-}
-
-class _ChristmasSnowOverlayState extends State<_ChristmasSnowOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final List<_SnowParticle> _particles;
-  final Random _rng = Random();
-
-  @override
-  void initState() {
-    super.initState();
-    _particles = [
-      ...List.generate(
-        28,
-        (_) => _SnowParticle(
-          x: _rng.nextDouble(),
-          y: _rng.nextDouble(),
-          size: 2.2 + _rng.nextDouble() * 3.0,
-          speed: 0.0012 + _rng.nextDouble() * 0.0016,
-          swayPhase: _rng.nextDouble() * pi * 2,
-          swaySpeed: 0.02 + _rng.nextDouble() * 0.02,
-          alpha: 0.45 + _rng.nextDouble() * 0.45,
-          isCap: false,
-          rotation: 0,
-          rotSpeed: 0,
-        ),
-      ),
-      ...List.generate(
-        8,
-        (_) => _SnowParticle(
-          x: _rng.nextDouble(),
-          y: _rng.nextDouble() - 0.5,
-          size: 15 + _rng.nextDouble() * 8,
-          speed: 0.0014 + _rng.nextDouble() * 0.0013,
-          swayPhase: _rng.nextDouble() * pi * 2,
-          swaySpeed: 0.022 + _rng.nextDouble() * 0.018,
-          alpha: 0.95,
-          isCap: true,
-          rotation: (_rng.nextDouble() - 0.5) * 0.5,
-          rotSpeed: (_rng.nextDouble() - 0.5) * 0.015,
-        ),
-      ),
-    ];
-
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )
-      ..addListener(() {
-        for (final p in _particles) {
-          p.y += p.speed;
-          p.rotation += p.rotSpeed;
-          if (p.y > 1.05) {
-            p.y = -0.05;
-            p.x = _rng.nextDouble();
-          }
-        }
-      })
-      ..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (_, __) => CustomPaint(
-        painter: _ChristmasSnowPainter(_particles, _controller.value),
-        size: Size.infinite,
-      ),
-    );
-  }
-}
-
-class _ChristmasSnowPainter extends CustomPainter {
-  final List<_SnowParticle> particles;
-  final double tick;
-
-  _ChristmasSnowPainter(this.particles, this.tick);
-
-  void _drawSantaCap(Canvas canvas, Offset center, double size, double rot) {
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(rot);
-
-    final hatPath = Path()
-      ..moveTo(-size * 0.52, size * 0.25)
-      ..quadraticBezierTo(-size * 0.1, -size * 0.58, size * 0.35, -size * 0.42)
-      ..quadraticBezierTo(size * 0.22, 0, size * 0.52, size * 0.25)
-      ..close();
-    canvas.drawPath(hatPath, Paint()..color = const Color(0xFFD92626));
-
-    final brimRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(-size * 0.58, size * 0.18, size * 1.16, size * 0.26),
-      Radius.circular(size * 0.13),
-    );
-    canvas.drawRRect(brimRect, Paint()..color = Colors.white);
-
-    canvas.drawCircle(
-      Offset(size * 0.36, -size * 0.42),
-      size * 0.15,
-      Paint()..color = Colors.white,
-    );
-
-    canvas.restore();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final snowPaint = Paint()..style = PaintingStyle.fill;
-    for (final p in particles) {
-      final swayX =
-          sin(p.swayPhase + p.y * 12) * (p.isCap ? 14.0 : 8.0);
-      final pos = Offset(
-        (p.x * size.width + swayX).clamp(-30.0, size.width + 30.0),
-        p.y * size.height,
-      );
-      if (p.isCap) {
-        _drawSantaCap(canvas, pos, p.size, p.rotation);
-      } else {
-        snowPaint.color = Colors.white.withValues(alpha: p.alpha);
-        canvas.drawCircle(pos, p.size, snowPaint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ChristmasSnowPainter oldDelegate) => true;
-}

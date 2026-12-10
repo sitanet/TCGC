@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -152,17 +152,16 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _chatSending = false;
   bool _showChatEmojis = false;
   static const List<String> _chatEmojis = [
-    'ðŸ™', 'ðŸ”¥', 'â¤ï¸', 'ðŸ™Œ', 'ðŸ‘', 'âœ¨', 'ðŸ˜Š', 'ðŸ˜‚',
-    'ðŸ¥¹', 'ðŸ˜­', 'ðŸ•Šï¸', 'ðŸ’¯', 'ðŸŽ¶', 'â›ª', 'ðŸ“–', 'ðŸ’ª',
-    'ðŸŽ‰', 'ðŸ¥³', 'ðŸ˜', 'ðŸ¤©', 'ðŸ˜‡', 'ðŸ¤—', 'ðŸ«¶', 'ðŸ¤',
-    'ðŸ’ƒ', 'ðŸ•º', 'ðŸŽº', 'ðŸŽ¹', 'ðŸ¥', 'ðŸŽ¤', 'ðŸŒŸ', 'â­',
-    'ðŸ’›', 'ðŸ§¡', 'ðŸ’œ', 'ðŸ’™', 'ðŸ’š', 'ðŸ¤', 'ðŸ’–', 'ðŸ’•',
-    'ðŸ‘‘', 'ðŸŒˆ', 'â˜€ï¸', 'ðŸŒ…', 'ðŸŒ¿', 'ðŸŒ¸', 'ðŸŒº', 'ðŸŒ¹',
-    'ðŸ‘', 'ðŸ‘Œ', 'âœŒï¸', 'â˜ï¸', 'ðŸ¤²', 'ðŸ™‡', 'ðŸ§Ž', 'ðŸ”Š',
-    'ðŸŽ§', 'ðŸ“»', 'âœï¸', 'ðŸ“', 'ðŸ’¬', 'ðŸ—£ï¸', 'ðŸ””', 'ðŸŽŠ',
+    '🙏', '🔥', '❤️', '🙌', '👏', '✨', '😊', '😂',
+    '🥹', '😭', '🕊️', '💯', '🎶', '⛪', '📖', '💪',
+    '🎉', '🥳', '😍', '🤩', '😇', '🤗', '🫶', '🤝',
+    '💃', '🕺', '🎺', '🎹', '🥁', '🎤', '🌟', '⭐',
+    '💛', '🧡', '💜', '💙', '💚', '🤍', '💖', '💕',
+    '👑', '🌈', '☀️', '🌅', '🌿', '🌸', '🌺', '🌹',
+    '👍', '👌', '✌️', '☝️', '🤲', '🙇', '🧎', '🔊',
+    '🎧', '📻', '✍️', '📝', '💬', '🗣️', '🔔', '🎊',
   ];
   List<_RadioListener> _radioListeners = [];
-  int _radioGuestCount = 0;
   List<_RadioChatMessage> _radioChatMessages = [];
   Timer? _radioHeartbeatTimer;
   late final String _radioClientId =
@@ -293,7 +292,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               .whereType<Map<String, dynamic>>()
               .map(_RadioListener.fromJson)
               .toList();
-          _radioGuestCount = (data['guest_count'] as num?)?.toInt() ?? 0;
         });
       }
     } catch (_) {}
@@ -498,10 +496,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   .whereType<Map<String, dynamic>>()
                   .map(_RadioListener.fromJson)
                   .toList();
-            }
-            if (data['radio_guest_count'] != null) {
-              _radioGuestCount =
-                  (data['radio_guest_count'] as num?)?.toInt() ?? 0;
             }
             _isCheckingStatus = false;
           });
@@ -804,11 +798,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                         Text(
                           _isLive
                               ? (_listenerCount > 0
-                                  ? 'ON AIR â€¢ $_listenerCount LISTENING'
-                                  : 'ON AIR â€¢ CITYGATE RADIO')
+                                  ? 'ON AIR • $_listenerCount LISTENING'
+                                  : 'ON AIR • CITYGATE RADIO')
                               : (_isCheckingStatus
                                   ? 'CHECKING STUDIO...'
-                                  : 'OFF AIR â€¢ STANDBY'),
+                                  : 'OFF AIR • STANDBY'),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 10.5,
@@ -989,8 +983,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           const SizedBox(height: 2),
           Text(
             _isLive
-                ? 'The CityGate Church â€¢ $_streamSourceLabel'
-                : 'The Citygate Live â€¢ Tap refresh to check',
+                ? 'The CityGate Church • $_streamSourceLabel'
+                : 'The Citygate Live • Tap refresh to check',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.70),
@@ -1008,91 +1002,145 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           ],
           const SizedBox(height: 8),
 
-          // Primary CTA Button
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton.icon(
-              onPressed: () async {
-                HapticFeedback.mediumImpact();
-                if (isLoadingThis || isPlayingThis) {
-                  await audioProvider.stopLiveStream();
-                  return;
-                }
-                if (!_isLive || _streamUrl == null) {
-                  await _fetchLiveStatus();
-                  return;
-                }
-                try {
-                  final playUrl = (_dataSaverEnabled &&
-                          _lowStreamUrl != null &&
-                          _lowStreamUrl!.isNotEmpty)
-                      ? _lowStreamUrl!
-                      : _streamUrl!;
-                  await audioProvider.playLiveStream(
-                    playUrl,
-                    title: _broadcastTitle ?? 'Citygate Radio',
-                    subtitle: 'Citygate Radio',
-                    artworkUrl: _broadcastThumbnailUrl,
-                    initialPosition: _isRadioRestream && _restreamOffsetSeconds > 0
-                        ? Duration(seconds: _restreamOffsetSeconds)
-                        : null,
-                    isLooping: _isRadioRestream && _isRadioLooping,
-                  );
-                } catch (_) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                            'Could not connect right now. Tap Listen Live to try again.'),
-                        duration: Duration(seconds: 3),
-                      ),
-                    );
-                  }
-                }
-              },
-              icon: isLoadingThis || _isCheckingStatus
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Colors.black,
-                      ),
-                    )
-                  : Icon(
-                      !_isLive
-                          ? Icons.refresh_rounded
-                          : (isPlayingThis
-                              ? Icons.stop_rounded
-                              : Icons.play_arrow_rounded),
-                      size: 26,
-                      color: Colors.black,
+          // Play & Stop Icon Controls
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // Play Icon Button
+              GestureDetector(
+                onTap: (isLoadingThis || isPlayingThis)
+                    ? null
+                    : () async {
+                        HapticFeedback.mediumImpact();
+                        if (!_isLive || _streamUrl == null) {
+                          await _fetchLiveStatus();
+                          if (!_isLive || _streamUrl == null) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                      'Citygate Radio is currently off air.'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                            return;
+                          }
+                        }
+                        try {
+                          final playUrl = (_dataSaverEnabled &&
+                                  _lowStreamUrl != null &&
+                                  _lowStreamUrl!.isNotEmpty)
+                              ? _lowStreamUrl!
+                              : _streamUrl!;
+                          await audioProvider.playLiveStream(
+                            playUrl,
+                            title: _broadcastTitle ?? 'Citygate Radio',
+                            subtitle: 'Citygate Radio',
+                            artworkUrl: _broadcastThumbnailUrl,
+                            initialPosition:
+                                _isRadioRestream && _restreamOffsetSeconds > 0
+                                    ? Duration(seconds: _restreamOffsetSeconds)
+                                    : null,
+                            isLooping: _isRadioRestream && _isRadioLooping,
+                          );
+                        } catch (_) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'Could not connect right now. Tap Play to try again.'),
+                                duration: Duration(seconds: 3),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (isLoadingThis || isPlayingThis)
+                        ? AppColors.primaryGold.withValues(alpha: 0.25)
+                        : AppColors.primaryGold,
+                    boxShadow: (isLoadingThis || isPlayingThis)
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: AppColors.primaryGold.withValues(alpha: 0.4),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                  ),
+                  child: Center(
+                    child: (isLoadingThis || _isCheckingStatus)
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.4,
+                              color: Colors.black,
+                            ),
+                          )
+                        : Icon(
+                            Icons.play_arrow_rounded,
+                            size: 34,
+                            color: (isLoadingThis || isPlayingThis)
+                                ? AppColors.primaryGold
+                                : Colors.black,
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 22),
+              // Stop Icon Button
+              GestureDetector(
+                onTap: (isLoadingThis || isPlayingThis)
+                    ? () async {
+                        HapticFeedback.mediumImpact();
+                        await audioProvider.stopLiveStream();
+                      }
+                    : null,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (isLoadingThis || isPlayingThis)
+                        ? Colors.redAccent
+                        : Colors.white.withValues(alpha: 0.08),
+                    border: Border.all(
+                      color: (isLoadingThis || isPlayingThis)
+                          ? Colors.redAccent
+                          : Colors.white.withValues(alpha: 0.16),
+                      width: 1.5,
                     ),
-              label: Text(
-                _isCheckingStatus
-                    ? 'Checking Studio...'
-                    : (!_isLive
-                        ? 'Check Broadcast Status'
-                        : (isLoadingThis
-                            ? 'Connecting... (Tap to cancel)'
-                            : (isPlayingThis
-                                ? 'Stop Listening'
-                                : 'Listen Live'))),
-                style: const TextStyle(
-                  color: Colors.black,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                    boxShadow: (isLoadingThis || isPlayingThis)
+                        ? [
+                            BoxShadow(
+                              color: Colors.redAccent.withValues(alpha: 0.35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Center(
+                    child: Icon(
+                      Icons.stop_rounded,
+                      size: 30,
+                      color: (isLoadingThis || isPlayingThis)
+                          ? Colors.white
+                          : Colors.white38,
+                    ),
+                  ),
                 ),
               ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryGold,
-                elevation: 4,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-              ),
-            ),
+            ],
           ),
           const SizedBox(height: 14),
           // Volume & Audio Boost Slider
@@ -1197,8 +1245,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     child: Text(
                       _dataSaverEnabled
                           ? ((_lowStreamUrl != null && _lowStreamUrl!.isNotEmpty)
-                              ? 'Data Saver ON â€¢ 48 kbps low-data audio'
-                              : 'Data Saver ON â€¢ Reduced background data')
+                              ? 'Data Saver ON • 48 kbps low-data audio'
+                              : 'Data Saver ON • Reduced background data')
                           : 'Data Saver (Use less mobile data)',
                       style: TextStyle(
                         color: _dataSaverEnabled
@@ -1276,7 +1324,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ),
                 ),
                 child: Text(
-                  '${waveNames[_waveStyleIndex]} â€¢ Tap',
+                  '${waveNames[_waveStyleIndex]} • Tap',
                   style: TextStyle(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
@@ -1328,12 +1376,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
   Widget _buildCompactReactionsAndListenersRow(bool isDark) {
     const reactions = [
-      ('amen', 'ðŸ™'),
-      ('blessed', 'ðŸ”¥'),
-      ('love', 'â¤ï¸'),
-      ('praise', 'ðŸ™Œ'),
+      ('amen', '🙏'),
+      ('blessed', '🔥'),
+      ('love', '❤️'),
+      ('praise', '🙌'),
     ];
-    final totalConnected = _radioListeners.length + _radioGuestCount;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
@@ -1384,36 +1431,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             );
           }),
           const SizedBox(width: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => _openListenersSheet(isDark),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.07)
-                    : const Color(0xFFF6F4EF),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.people_alt_rounded,
-                      size: 14, color: AppColors.primaryGold),
-                  const SizedBox(width: 4),
-                  Text(
-                    '$totalConnected',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
           InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () {
@@ -1545,149 +1562,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openListenersSheet(bool isDark) {
-    final activePeople = _radioListeners;
-    final totalConnected = activePeople.length + _radioGuestCount;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: isDark ? const Color(0xFF181520) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const Icon(Icons.people_alt_rounded,
-                      size: 18, color: AppColors.primaryGold),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Listening Now ($totalConnected)',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (totalConnected == 0)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Text(
-                    'No listeners connected right now.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white54 : Colors.black54,
-                    ),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 280),
-                  child: SingleChildScrollView(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ...activePeople.map((m) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryGold
-                                    .withValues(alpha: isDark ? 0.12 : 0.08),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: m.isPlaying
-                                      ? Colors.redAccent.withValues(alpha: 0.55)
-                                      : AppColors.primaryGold
-                                          .withValues(alpha: 0.25),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CircleAvatar(
-                                    radius: 10,
-                                    backgroundColor: AppColors.primaryGold
-                                        .withValues(alpha: 0.25),
-                                    backgroundImage: m.photoUrl.isNotEmpty
-                                        ? NetworkImage(m.photoUrl)
-                                        : null,
-                                    child: m.photoUrl.isEmpty
-                                        ? Text(
-                                            m.name.isNotEmpty
-                                                ? m.name[0].toUpperCase()
-                                                : '?',
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.primaryGold,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    m.name,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: isDark
-                                          ? Colors.white
-                                          : Colors.black87,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )),
-                        if (_radioGuestCount > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : Colors.black.withValues(alpha: 0.05),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '+ $_radioGuestCount guest${_radioGuestCount == 1 ? '' : 's'}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -2243,10 +2117,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                       scrollDirection: Axis.horizontal,
                                       child: Row(
                                         children: [
-                                          ('amen', 'ðŸ™'),
-                                          ('praise', 'ðŸ™Œ'),
-                                          ('love', 'â¤ï¸'),
-                                          ('blessed', 'ðŸ”¥'),
+                                          ('amen', '🙏'),
+                                          ('praise', '🙌'),
+                                          ('love', '❤️'),
+                                          ('blessed', '🔥'),
                                         ].map((item) {
                                           return Padding(
                                             padding: const EdgeInsets.only(
@@ -2289,7 +2163,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                                 borderRadius:
                                                     BorderRadius.circular(18),
                                                 onTap: () {
-                                                  _insertChatEmoji('ðŸ™ Amen! ');
+                                                  _insertChatEmoji('🙏 Amen! ');
                                                 },
                                                 child: Container(
                                                   padding: const EdgeInsets
