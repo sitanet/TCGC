@@ -1002,145 +1002,98 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           ],
           const SizedBox(height: 8),
 
-          // Play & Stop Icon Controls
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Play Icon Button
-              GestureDetector(
-                onTap: (isLoadingThis || isPlayingThis)
-                    ? null
-                    : () async {
-                        HapticFeedback.mediumImpact();
-                        if (!_isLive || _streamUrl == null) {
-                          await _fetchLiveStatus();
-                          if (!_isLive || _streamUrl == null) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                      'Citygate Radio is currently off air.'),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                            }
-                            return;
-                          }
-                        }
-                        try {
-                          final playUrl = (_dataSaverEnabled &&
-                                  _lowStreamUrl != null &&
-                                  _lowStreamUrl!.isNotEmpty)
-                              ? _lowStreamUrl!
-                              : _streamUrl!;
-                          await audioProvider.playLiveStream(
-                            playUrl,
-                            title: _broadcastTitle ?? 'Citygate Radio',
-                            subtitle: 'Citygate Radio',
-                            artworkUrl: _broadcastThumbnailUrl,
-                            initialPosition:
-                                _isRadioRestream && _restreamOffsetSeconds > 0
-                                    ? Duration(seconds: _restreamOffsetSeconds)
-                                    : null,
-                            isLooping: _isRadioRestream && _isRadioLooping,
-                          );
-                        } catch (_) {
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                    'Could not connect right now. Tap Play to try again.'),
-                                duration: Duration(seconds: 3),
-                              ),
-                            );
-                          }
-                        }
-                      },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 58,
-                  height: 58,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: (isLoadingThis || isPlayingThis)
-                        ? AppColors.primaryGold.withValues(alpha: 0.25)
-                        : AppColors.primaryGold,
-                    boxShadow: (isLoadingThis || isPlayingThis)
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: AppColors.primaryGold.withValues(alpha: 0.4),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                  ),
-                  child: Center(
-                    child: (isLoadingThis || _isCheckingStatus)
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: Colors.black,
-                            ),
-                          )
-                        : Icon(
-                            Icons.play_arrow_rounded,
-                            size: 34,
-                            color: (isLoadingThis || isPlayingThis)
-                                ? AppColors.primaryGold
-                                : Colors.black,
+          // Single Play / Stop Toggle Icon Button
+          Center(
+            child: GestureDetector(
+              onTap: () async {
+                HapticFeedback.mediumImpact();
+                if (isLoadingThis || isPlayingThis) {
+                  await audioProvider.stopLiveStream();
+                  return;
+                }
+                if (!_isLive || _streamUrl == null) {
+                  await _fetchLiveStatus();
+                  if (!_isLive || _streamUrl == null) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Citygate Radio is currently off air.'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                }
+                try {
+                  final playUrl = (_dataSaverEnabled &&
+                          _lowStreamUrl != null &&
+                          _lowStreamUrl!.isNotEmpty)
+                      ? _lowStreamUrl!
+                      : _streamUrl!;
+                  await audioProvider.playLiveStream(
+                    playUrl,
+                    title: _broadcastTitle ?? 'Citygate Radio',
+                    subtitle: 'Citygate Radio',
+                    artworkUrl: _broadcastThumbnailUrl,
+                    initialPosition:
+                        _isRadioRestream && _restreamOffsetSeconds > 0
+                            ? Duration(seconds: _restreamOffsetSeconds)
+                            : null,
+                    isLooping: _isRadioRestream && _isRadioLooping,
+                  );
+                } catch (_) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                            'Could not connect right now. Tap Play to try again.'),
+                        duration: Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                }
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: (isPlayingThis || isLoadingThis)
+                      ? Colors.redAccent
+                      : AppColors.primaryGold,
+                  boxShadow: [
+                    BoxShadow(
+                      color: ((isPlayingThis || isLoadingThis)
+                              ? Colors.redAccent
+                              : AppColors.primaryGold)
+                          .withValues(alpha: 0.42),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: (isLoadingThis || _isCheckingStatus)
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
                           ),
-                  ),
+                        )
+                      : Icon(
+                          isPlayingThis
+                              ? Icons.stop_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 36,
+                          color: isPlayingThis ? Colors.white : Colors.black,
+                        ),
                 ),
               ),
-              const SizedBox(width: 22),
-              // Stop Icon Button
-              GestureDetector(
-                onTap: (isLoadingThis || isPlayingThis)
-                    ? () async {
-                        HapticFeedback.mediumImpact();
-                        await audioProvider.stopLiveStream();
-                      }
-                    : null,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 58,
-                  height: 58,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: (isLoadingThis || isPlayingThis)
-                        ? Colors.redAccent
-                        : Colors.white.withValues(alpha: 0.08),
-                    border: Border.all(
-                      color: (isLoadingThis || isPlayingThis)
-                          ? Colors.redAccent
-                          : Colors.white.withValues(alpha: 0.16),
-                      width: 1.5,
-                    ),
-                    boxShadow: (isLoadingThis || isPlayingThis)
-                        ? [
-                            BoxShadow(
-                              color: Colors.redAccent.withValues(alpha: 0.35),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      Icons.stop_rounded,
-                      size: 30,
-                      color: (isLoadingThis || isPlayingThis)
-                          ? Colors.white
-                          : Colors.white38,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: 14),
           // Volume & Audio Boost Slider
