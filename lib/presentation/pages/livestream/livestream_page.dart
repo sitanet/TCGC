@@ -1,10 +1,11 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/constants/api_constants.dart';
@@ -50,11 +51,13 @@ class _RadioChatMessage {
   final String senderName;
   final String senderPhoto;
   final String text;
+  final double? ts;
   _RadioChatMessage({
     required this.id,
     required this.senderName,
     required this.senderPhoto,
     required this.text,
+    this.ts,
   });
 
   factory _RadioChatMessage.fromJson(Map<String, dynamic> j) =>
@@ -63,7 +66,19 @@ class _RadioChatMessage {
         senderName: (j['sender_name']?.toString() ?? 'Member').trim(),
         senderPhoto: j['sender_photo']?.toString() ?? '',
         text: j['text']?.toString() ?? '',
+        ts: (j['ts'] as num?)?.toDouble(),
       );
+
+  String get relativeTime {
+    if (ts == null || ts! <= 0) return 'live';
+    final diffSec =
+        (DateTime.now().millisecondsSinceEpoch / 1000.0 - ts!).round();
+    if (diffSec < 45) return 'just now';
+    final mins = diffSec ~/ 60;
+    if (mins < 60) return '$mins minute${mins == 1 ? '' : 's'} ago';
+    final hrs = mins ~/ 60;
+    return '$hrs hour${hrs == 1 ? '' : 's'} ago';
+  }
 }
 
 class LiveStreamPage extends ConsumerStatefulWidget {
@@ -108,19 +123,19 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
   // Live Radio Chat & Connected Listeners state
   final TextEditingController _chatController = TextEditingController();
-  bool _showLiveChat = true;
-  bool _showAllPeople = false;
+  final ValueNotifier<int> _chatRefreshNotifier = ValueNotifier<int>(0);
+  String? _replyingToSender;
   bool _chatSending = false;
   bool _showChatEmojis = false;
   static const List<String> _chatEmojis = [
-    '🙏', '🔥', '❤️', '🙌', '👏', '✨', '😊', '😂',
-    '🥹', '😭', '🕊️', '💯', '🎶', '⛪', '📖', '💪',
-    '🎉', '🥳', '😍', '🤩', '😇', '🤗', '🫶', '🤝',
-    '💃', '🕺', '🎺', '🎹', '🥁', '🎤', '🌟', '⭐',
-    '💛', '🧡', '💜', '💙', '💚', '🤍', '💖', '💕',
-    '👑', '🌈', '☀️', '🌅', '🌿', '🌸', '🌺', '🌹',
-    '👍', '👌', '✌️', '☝️', '🤲', '🙇', '🧎', '🔊',
-    '🎧', '📻', '✍️', '📝', '💬', '🗣️', '🔔', '🎊',
+    'ðŸ™', 'ðŸ”¥', 'â¤ï¸', 'ðŸ™Œ', 'ðŸ‘', 'âœ¨', 'ðŸ˜Š', 'ðŸ˜‚',
+    'ðŸ¥¹', 'ðŸ˜­', 'ðŸ•Šï¸', 'ðŸ’¯', 'ðŸŽ¶', 'â›ª', 'ðŸ“–', 'ðŸ’ª',
+    'ðŸŽ‰', 'ðŸ¥³', 'ðŸ˜', 'ðŸ¤©', 'ðŸ˜‡', 'ðŸ¤—', 'ðŸ«¶', 'ðŸ¤',
+    'ðŸ’ƒ', 'ðŸ•º', 'ðŸŽº', 'ðŸŽ¹', 'ðŸ¥', 'ðŸŽ¤', 'ðŸŒŸ', 'â­',
+    'ðŸ’›', 'ðŸ§¡', 'ðŸ’œ', 'ðŸ’™', 'ðŸ’š', 'ðŸ¤', 'ðŸ’–', 'ðŸ’•',
+    'ðŸ‘‘', 'ðŸŒˆ', 'â˜€ï¸', 'ðŸŒ…', 'ðŸŒ¿', 'ðŸŒ¸', 'ðŸŒº', 'ðŸŒ¹',
+    'ðŸ‘', 'ðŸ‘Œ', 'âœŒï¸', 'â˜ï¸', 'ðŸ¤²', 'ðŸ™‡', 'ðŸ§Ž', 'ðŸ”Š',
+    'ðŸŽ§', 'ðŸ“»', 'âœï¸', 'ðŸ“', 'ðŸ’¬', 'ðŸ—£ï¸', 'ðŸ””', 'ðŸŽŠ',
   ];
   List<_RadioListener> _radioListeners = [];
   int _radioGuestCount = 0;
@@ -274,8 +289,16 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               .map(_RadioChatMessage.fromJson)
               .toList();
         });
+        _chatRefreshNotifier.value++;
       }
     } catch (_) {}
+  }
+
+  Future<void> _shareRadio() async {
+    final title = _isLive ? (_broadcastTitle ?? 'Citygate Radio') : 'Citygate Radio';
+    await Share.share(
+      'Tune in to $title on Citygate Radio: https://thecitygatechurch.org/citygate-radio/',
+    );
   }
 
   void _insertChatEmoji(String emoji) {
@@ -292,8 +315,14 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   }
 
   Future<void> _sendLiveChatMessage() async {
-    final text = _chatController.text.trim();
-    if (text.isEmpty || _chatSending) return;
+    final rawText = _chatController.text.trim();
+    if (rawText.isEmpty || _chatSending) return;
+    final replyPrefix = _replyingToSender != null
+        ? '@${_replyingToSender!.split(' ').first} '
+        : '';
+    final text = replyPrefix.isNotEmpty && !rawText.startsWith('@')
+        ? '$replyPrefix$rawText'
+        : rawText;
     final auth = ref.read(authChangeNotifierProvider);
     final me = auth.user;
     final token = await _getAuthToken();
@@ -304,7 +333,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
     HapticFeedback.lightImpact();
     _chatController.clear();
+    _replyingToSender = null;
     setState(() => _chatSending = true);
+    _chatRefreshNotifier.value++;
     try {
       // Ensure this user's active radio connection heartbeat is registered
       final isRegistered =
@@ -331,6 +362,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               .map(_RadioChatMessage.fromJson)
               .toList();
         });
+        _chatRefreshNotifier.value++;
       } else if (resp.statusCode == 403 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -502,6 +534,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     _pulseController.dispose();
     _waveController.dispose();
     _chatController.dispose();
+    _chatRefreshNotifier.dispose();
     _sendRadioHeartbeat(leaving: true);
     super.dispose();
   }
@@ -529,38 +562,25 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       ),
       body: Stack(
         children: [
-          RefreshIndicator(
-            onRefresh: _fetchLiveStatus,
-            color: AppColors.primaryGold,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeroStudioCard(
-                    isDark: isDark,
-                    isPlayingThis: isPlayingThis,
-                    isLoadingThis: isLoadingThis,
-                    audioProvider: audioProvider,
+                  Expanded(
+                    child: _buildHeroStudioCard(
+                      isDark: isDark,
+                      isPlayingThis: isPlayingThis,
+                      isLoadingThis: isLoadingThis,
+                      audioProvider: audioProvider,
+                    ),
                   ),
-                  const SizedBox(height: 18),
-                  _buildReactionsStrip(isDark),
-                  const SizedBox(height: 16),
-                  _buildInteractiveListenersBar(isDark),
-                  const SizedBox(height: 16),
-                  _buildLiveChatCard(isDark),
-                  const SizedBox(height: 16),
-                  _buildQuickActionTile(
-                    isDark: isDark,
-                    icon: Icons.library_music_rounded,
-                    title: 'Past Messages',
-                    subtitle: 'Messages library',
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      ref.read(mainTabIndexProvider.notifier).state = 1;
-                    },
-                  ),
+                  const SizedBox(height: 8),
+                  _buildCompactReactionsAndListenersRow(isDark),
+                  const SizedBox(height: 8),
+                  _buildLiveChatLauncherBar(isDark),
                 ],
               ),
             ),
@@ -655,72 +675,106 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-          // Top Status Pill
-          AnimatedBuilder(
-            animation: _pulseController,
-            builder: (_, __) {
-              final dotScale = _isLive ? (0.85 + _pulseController.value * 0.35) : 1.0;
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  color: _isLive
-                      ? Colors.redAccent
-                      : Colors.white.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: _isLive
-                      ? [
-                          BoxShadow(
-                            color: Colors.redAccent.withValues(
-                                alpha: 0.3 + _pulseController.value * 0.25),
-                            blurRadius: 12,
+          // Top Status Pill + Quick Refresh/Share
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.refresh_rounded,
+                    size: 18, color: Colors.white70),
+                tooltip: 'Refresh status',
+                onPressed: () => _fetchLiveStatus(),
+              ),
+              AnimatedBuilder(
+                animation: _pulseController,
+                builder: (_, __) {
+                  final dotScale =
+                      _isLive ? (0.85 + _pulseController.value * 0.35) : 1.0;
+                  return Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: _isLive
+                          ? Colors.redAccent
+                          : Colors.white.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: _isLive
+                          ? [
+                              BoxShadow(
+                                color: Colors.redAccent.withValues(
+                                    alpha: 0.3 + _pulseController.value * 0.25),
+                                blurRadius: 10,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Transform.scale(
+                          scale: dotScale,
+                          child: Icon(
+                            _isLive ? Icons.circle : Icons.radio_rounded,
+                            size: _isLive ? 8 : 12,
+                            color: Colors.white,
                           ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Transform.scale(
-                      scale: dotScale,
-                      child: Icon(
-                        _isLive ? Icons.circle : Icons.radio_rounded,
-                        size: _isLive ? 9 : 13,
-                        color: Colors.white,
-                      ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _isLive
+                              ? (_listenerCount > 0
+                                  ? 'ON AIR â€¢ $_listenerCount LISTENING'
+                                  : 'ON AIR â€¢ CITYGATE RADIO')
+                              : (_isCheckingStatus
+                                  ? 'CHECKING STUDIO...'
+                                  : 'OFF AIR â€¢ STANDBY'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.7,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 7),
-                    Text(
-                      _isLive
-                          ? (_listenerCount > 0
-                              ? 'ON AIR • $_listenerCount LISTENING'
-                              : 'ON AIR • CITYGATE RADIO')
-                          : (_isCheckingStatus
-                              ? 'CHECKING STUDIO...'
-                              : 'OFF AIR • STANDBY'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
+                  );
+                },
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.share_rounded,
+                    size: 18, color: Colors.white70),
+                tooltip: 'Share radio',
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  _shareRadio();
+                },
+              ),
+            ],
           ),
-          const SizedBox(height: 26),
 
           // Pulsing Studio Emblem with expanding acoustic rings when playing
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
           AnimatedBuilder(
             animation: Listenable.merge([_pulseController, _waveController]),
             builder: (_, __) {
               final haloScale = isPlayingThis
-                  ? (1.0 + _pulseController.value * 0.14)
-                  : (_isLive ? 1.0 + _pulseController.value * 0.06 : 1.0);
+                  ? (1.0 + _pulseController.value * 0.12)
+                  : (_isLive ? 1.0 + _pulseController.value * 0.05 : 1.0);
               final ring1 = _waveController.value;
               final ring2 = (_waveController.value + 0.5) % 1.0;
               return Stack(
@@ -728,10 +782,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 children: [
                   if (isPlayingThis) ...[
                     Transform.scale(
-                      scale: 0.95 + ring1 * 0.65,
+                      scale: 0.95 + ring1 * 0.55,
                       child: Container(
-                        width: 112,
-                        height: 112,
+                        width: 92,
+                        height: 92,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
@@ -743,10 +797,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                       ),
                     ),
                     Transform.scale(
-                      scale: 0.95 + ring2 * 0.65,
+                      scale: 0.95 + ring2 * 0.55,
                       child: Container(
-                        width: 112,
-                        height: 112,
+                        width: 92,
+                        height: 92,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
@@ -761,8 +815,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   Transform.scale(
                     scale: haloScale,
                     child: Container(
-                      width: 148,
-                      height: 148,
+                      width: 118,
+                      height: 118,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
@@ -783,8 +837,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                           }
                         : null,
                     child: Container(
-                      width: 112,
-                      height: 112,
+                      width: 92,
+                      height: 92,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: LinearGradient(
@@ -798,7 +852,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                         border: Border.all(
                           color: AppColors.primaryGold.withValues(
                               alpha: _isLive ? 0.85 : 0.4),
-                          width: 2.2,
+                          width: 2.0,
                         ),
                       ),
                       child: ClipOval(
@@ -831,7 +885,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                 _isLive
                                     ? Icons.podcasts_rounded
                                     : Icons.radio_rounded,
-                                size: 50,
+                                size: 42,
                                 color: AppColors.primaryGold,
                               ),
                           ],
@@ -843,65 +897,47 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               );
             },
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 8),
 
           // Title & Subtitle
           Text(
             _isLive ? (_broadcastTitle ?? 'Citygate Radio') : 'Citygate Radio',
             textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 22,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.2,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Text(
             _isLive
-                ? 'The CityGate Church • Live Audio Broadcast'
-                : 'The Citygate Live • Pull down to refresh',
+                ? 'The CityGate Church â€¢ $_streamSourceLabel'
+                : 'The Citygate Live â€¢ Tap refresh to check',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.72),
-              fontSize: 13.5,
-              height: 1.4,
+              color: Colors.white.withValues(alpha: 0.70),
+              fontSize: 12,
             ),
           ),
-          if (_isLive) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppColors.primaryGold.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: AppColors.primaryGold.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Text(
-                'Source: $_streamSourceLabel',
-                style: const TextStyle(
-                  color: AppColors.primaryGold,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
-                ),
+                ],
               ),
             ),
-          ],
-          const SizedBox(height: 18),
+          ),
 
           if (isPlayingThis) ...[
+            const SizedBox(height: 6),
             _buildLiveWaveStrip(),
-            const SizedBox(height: 18),
-          ] else
-            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 8),
 
           // Primary CTA Button
           SizedBox(
             width: double.infinity,
-            height: 54,
+            height: 46,
             child: ElevatedButton.icon(
               onPressed: () async {
                 HapticFeedback.mediumImpact();
@@ -1087,8 +1123,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     child: Text(
                       _dataSaverEnabled
                           ? ((_lowStreamUrl != null && _lowStreamUrl!.isNotEmpty)
-                              ? 'Data Saver ON • 48 kbps low-data audio'
-                              : 'Data Saver ON • Reduced background data')
+                              ? 'Data Saver ON â€¢ 48 kbps low-data audio'
+                              : 'Data Saver ON â€¢ Reduced background data')
                           : 'Data Saver (Use less mobile data)',
                       style: TextStyle(
                         color: _dataSaverEnabled
@@ -1166,7 +1202,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ),
                 ),
                 child: Text(
-                  '${waveNames[_waveStyleIndex]} • Tap',
+                  '${waveNames[_waveStyleIndex]} â€¢ Tap',
                   style: TextStyle(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
@@ -1216,139 +1252,110 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
   }
 
-  Widget _buildReactionsStrip(bool isDark) {
+  Widget _buildCompactReactionsAndListenersRow(bool isDark) {
     const reactions = [
-      ('amen', '🙏', 'Amen'),
-      ('blessed', '🔥', 'Blessed'),
-      ('love', '❤️', 'Love'),
-      ('praise', '🙌', 'Praise'),
+      ('amen', 'ðŸ™'),
+      ('blessed', 'ðŸ”¥'),
+      ('love', 'â¤ï¸'),
+      ('praise', 'ðŸ™Œ'),
     ];
-    final totalReactions =
-        _reactionCounts.values.fold<int>(0, (sum, v) => sum + v);
+    final totalConnected = _radioListeners.length + _radioGuestCount;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF18181D) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: AppColors.primaryGold.withValues(alpha: 0.2),
+          color: AppColors.primaryGold.withValues(alpha: 0.22),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Text(
-                'LIVE REACTIONS',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                  color: AppColors.primaryGold.withValues(alpha: 0.9),
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _isLive
-                      ? AppColors.primaryGold.withValues(alpha: 0.14)
-                      : (isDark
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.black.withValues(alpha: 0.06)),
+          ...reactions.map((item) {
+            final count = _reactionCounts[item.$1] ?? 0;
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  _isLive
-                      ? '${_formatReactionCount(totalReactions)} total'
-                      : 'Active when live',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: _isLive
-                        ? AppColors.primaryGold
-                        : (isDark ? Colors.white54 : Colors.black45),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Opacity(
-            opacity: _isLive ? 1.0 : 0.45,
-            child: Row(
-              children: reactions.map((item) {
-                final count = _reactionCounts[item.$1] ?? 0;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: Material(
-                      color: _isLive
-                          ? AppColors.primaryGold
-                              .withValues(alpha: isDark ? 0.12 : 0.09)
-                          : (isDark
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : Colors.black.withValues(alpha: 0.04)),
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: _isLive
-                            ? () => _sendReaction(item.$1, item.$2)
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          child: Column(
-                            children: [
-                              Text(item.$2, style: const TextStyle(fontSize: 18)),
-                              const SizedBox(height: 2),
-                              Text(
-                                item.$3,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark ? Colors.white : Colors.black87,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.black.withValues(alpha: 0.28)
-                                      : Colors.white.withValues(alpha: 0.85),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  _isLive ? _formatReactionCount(count) : '0',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: _isLive && count > 0
-                                        ? AppColors.primaryGold
-                                        : (isDark
-                                            ? Colors.white54
-                                            : Colors.black45),
-                                  ),
-                                ),
-                              ),
-                            ],
+                  onTap: _isLive ? () => _sendReaction(item.$1, item.$2) : null,
+                  child: Opacity(
+                    opacity: _isLive ? 1.0 : 0.45,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryGold
+                            .withValues(alpha: isDark ? 0.10 : 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(item.$2, style: const TextStyle(fontSize: 15)),
+                          const SizedBox(width: 4),
+                          Text(
+                            _isLive ? _formatReactionCount(count) : '0',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: isDark ? Colors.white : Colors.black87,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
-                );
-              }).toList(),
+                ),
+              ),
+            );
+          }),
+          const SizedBox(width: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openListenersSheet(isDark),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.07)
+                    : const Color(0xFFF6F4EF),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.people_alt_rounded,
+                      size: 14, color: AppColors.primaryGold),
+                  const SizedBox(width: 4),
+                  Text(
+                    '$totalConnected',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              ref.read(mainTabIndexProvider.notifier).state = 1;
+            },
+            child: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.07)
+                    : const Color(0xFFF6F4EF),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.library_music_rounded,
+                  size: 15, color: AppColors.primaryGold),
             ),
           ),
         ],
@@ -1356,531 +1363,79 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
   }
 
-  Widget _buildInteractiveListenersBar(bool isDark) {
-    final activePeople = _radioListeners;
-    final totalConnected = activePeople.length + _radioGuestCount;
-    if (totalConnected == 0) return const SizedBox.shrink();
-
-    const maxPreview = 6;
-    final hasMany = activePeople.length > maxPreview;
-    final visiblePeople =
-        _showAllPeople ? activePeople : activePeople.take(maxPreview).toList();
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF18181D) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.primaryGold.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.people_alt_rounded,
-                  size: 16, color: AppColors.primaryGold),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  'LISTENERS ONLINE ($totalConnected)',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: AppColors.primaryGold.withValues(alpha: 0.95),
-                  ),
-                ),
-              ),
-              if (hasMany)
-                GestureDetector(
-                  onTap: () => setState(() => _showAllPeople = !_showAllPeople),
-                  child: Text(
-                    _showAllPeople
-                        ? 'Show less'
-                        : '+${activePeople.length - maxPreview} more',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryGold,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ...visiblePeople.map((m) {
-                return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryGold
-                        .withValues(alpha: isDark ? 0.12 : 0.08),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: m.isPlaying
-                          ? Colors.redAccent.withValues(alpha: 0.55)
-                          : AppColors.primaryGold.withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircleAvatar(
-                        radius: 10,
-                        backgroundColor:
-                            AppColors.primaryGold.withValues(alpha: 0.25),
-                        backgroundImage: m.photoUrl.isNotEmpty
-                            ? NetworkImage(m.photoUrl)
-                            : null,
-                        child: m.photoUrl.isEmpty
-                            ? Text(
-                                m.name.isNotEmpty
-                                    ? m.name[0].toUpperCase()
-                                    : '?',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.primaryGold,
-                                ),
-                              )
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        m.name.split(' ').first,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: m.isPlaying
-                              ? Colors.redAccent
-                              : const Color(0xFF22C55E),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              if (_radioGuestCount > 0)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : Colors.black.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '+ $_radioGuestCount guest${_radioGuestCount == 1 ? '' : 's'}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white70 : Colors.black54,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLiveChatCard(bool isDark) {
-    final auth = ref.watch(authChangeNotifierProvider);
-    final allMsgs = _radioChatMessages;
-    final visibleMsgs = allMsgs.length > 25
-        ? allMsgs.sublist(allMsgs.length - 25)
-        : allMsgs;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF18181D) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.primaryGold.withValues(alpha: 0.22),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.forum_rounded,
-                  size: 16, color: AppColors.primaryGold),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  'LIVE CHAT',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: AppColors.primaryGold.withValues(alpha: 0.95),
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () => setState(() => _showLiveChat = !_showLiveChat),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: Icon(
-                  _showLiveChat
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_rounded,
-                  size: 14,
-                  color: AppColors.primaryGold,
-                ),
-                label: Text(
-                  _showLiveChat ? 'Hide' : 'Show (${allMsgs.length})',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryGold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (_showLiveChat) ...[
-            const SizedBox(height: 10),
-            if (!auth.isAuthenticated)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: TextButton.icon(
-                    onPressed: () => AuthFlowPage.open(context),
-                    icon: const Icon(Icons.login_rounded,
-                        size: 16, color: AppColors.primaryGold),
-                    label: const Text(
-                      'Sign in to chat live with members',
-                      style: TextStyle(
-                        color: AppColors.primaryGold,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            else ...[
-              if (visibleMsgs.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'Be the first to say Amen or share a word during the broadcast!',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: isDark ? Colors.white54 : Colors.black54,
-                    ),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: 120,
-                    maxHeight: 280,
-                  ),
-                  child: ShaderMask(
-                    shaderCallback: (bounds) => const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Colors.white, Colors.white],
-                      stops: [0.0, 0.08, 1.0],
-                    ).createShader(bounds),
-                    blendMode: BlendMode.dstIn,
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      child: Column(
-                        children: visibleMsgs.map((msg) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 7),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CircleAvatar(
-                              radius: 11,
-                              backgroundColor:
-                                  AppColors.primaryGold.withValues(alpha: 0.2),
-                              child: Text(
-                                msg.senderName.isNotEmpty
-                                    ? msg.senderName[0].toUpperCase()
-                                    : '?',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.primaryGold,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.white.withValues(alpha: 0.06)
-                                      : const Color(0xFFF6F4EF),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: RichText(
-                                  text: TextSpan(
-                                    children: [
-                                      TextSpan(
-                                        text: '${msg.senderName.split(' ').first}: ',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.primaryGold,
-                                        ),
-                                      ),
-                                      TextSpan(
-                                        text: msg.text,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: isDark
-                                              ? Colors.white
-                                              : Colors.black87,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                      ),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 8),
-              // Quick reaction emojis in chat (always visible)
-              SizedBox(
-                height: 32,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: 12,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    final emoji = _chatEmojis[idx];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => _insertChatEmoji(emoji),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : const Color(0xFFF6F4EF),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(fontSize: 16),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              if (_showChatEmojis) ...[
-                const SizedBox(height: 8),
-                Container(
-                  height: 148,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.04)
-                        : const Color(0xFFF6F4EF),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? Colors.white12 : Colors.black12,
-                    ),
-                  ),
-                  child: GridView.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 8,
-                      mainAxisSpacing: 6,
-                      crossAxisSpacing: 6,
-                    ),
-                    itemCount: _chatEmojis.length,
-                    itemBuilder: (context, idx) {
-                      final emoji = _chatEmojis[idx];
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => _insertChatEmoji(emoji),
-                        child: Center(
-                          child: Text(
-                            emoji,
-                            style: const TextStyle(fontSize: 20),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                        minWidth: 34, minHeight: 34),
-                    icon: Icon(
-                      _showChatEmojis
-                          ? Icons.keyboard_alt_outlined
-                          : Icons.emoji_emotions_outlined,
-                      size: 21,
-                      color: _showChatEmojis
-                          ? AppColors.primaryGold
-                          : (isDark ? Colors.white60 : Colors.black54),
-                    ),
-                    tooltip: 'More emojis',
-                    onPressed: () {
-                      setState(() => _showChatEmojis = !_showChatEmojis);
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: TextField(
-                      controller: _chatController,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendLiveChatMessage(),
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        color: isDark ? Colors.white : Colors.black87,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Say Amen or share a thought...',
-                        hintStyle: TextStyle(
-                          fontSize: 13,
-                          color: isDark ? Colors.white38 : Colors.black45,
-                        ),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        filled: true,
-                        fillColor: isDark
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : const Color(0xFFF6F4EF),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  CircleAvatar(
-                    radius: 19,
-                    backgroundColor: AppColors.primaryGold,
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: _chatSending
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
-                              ),
-                            )
-                          : const Icon(Icons.send_rounded,
-                              size: 18, color: Colors.black),
-                      onPressed: _chatSending ? null : _sendLiveChatMessage,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickActionTile({
-    required bool isDark,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
+  Widget _buildLiveChatLauncherBar(bool isDark) {
+    final msgCount = _radioChatMessages.length;
+    final latest = _radioChatMessages.isNotEmpty ? _radioChatMessages.last : null;
+    final preview = latest != null
+        ? '${latest.senderName.split(' ').first}: ${latest.text}'
+        : 'Tap to open live chat & send reactions...';
     return Material(
-      color: isDark ? const Color(0xFF18181D) : Colors.white,
+      color: isDark ? const Color(0xFF181520) : Colors.white,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        onTap: onTap,
         borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          _openLiveChatSheet(isDark);
+        },
         child: Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: AppColors.primaryGold.withValues(alpha: 0.22),
+              color: AppColors.primaryGold.withValues(alpha: 0.35),
             ),
           ),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(9),
+                width: 8,
+                height: 8,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryGold.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
+                  color: _isLive ? Colors.redAccent : Colors.grey,
+                  shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 19, color: AppColors.primaryGold),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.white : Colors.black87,
-                      ),
+                    Row(
+                      children: [
+                        const Text(
+                          'Live chat',
+                          style: TextStyle(
+                            color: AppColors.primaryGold,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (msgCount > 0) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryGold.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '$msgCount',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primaryGold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
+                    const SizedBox(height: 2),
                     Text(
-                      subtitle,
+                      preview,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1891,10 +1446,744 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGold.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Open',
+                      style: TextStyle(
+                        color: AppColors.primaryGold,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(width: 2),
+                    Icon(Icons.keyboard_arrow_up_rounded,
+                        size: 16, color: AppColors.primaryGold),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  void _openListenersSheet(bool isDark) {
+    final activePeople = _radioListeners;
+    final totalConnected = activePeople.length + _radioGuestCount;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF181520) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Icon(Icons.people_alt_rounded,
+                      size: 18, color: AppColors.primaryGold),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Listening Now ($totalConnected)',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (totalConnected == 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'No listeners connected right now.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ...activePeople.map((m) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryGold
+                                    .withValues(alpha: isDark ? 0.12 : 0.08),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: m.isPlaying
+                                      ? Colors.redAccent.withValues(alpha: 0.55)
+                                      : AppColors.primaryGold
+                                          .withValues(alpha: 0.25),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: AppColors.primaryGold
+                                        .withValues(alpha: 0.25),
+                                    backgroundImage: m.photoUrl.isNotEmpty
+                                        ? NetworkImage(m.photoUrl)
+                                        : null,
+                                    child: m.photoUrl.isEmpty
+                                        ? Text(
+                                            m.name.isNotEmpty
+                                                ? m.name[0].toUpperCase()
+                                                : '?',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppColors.primaryGold,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    m.name,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white
+                                          : Colors.black87,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )),
+                        if (_radioGuestCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.06)
+                                  : Colors.black.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '+ $_radioGuestCount guest${_radioGuestCount == 1 ? '' : 's'}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.white70 : Colors.black54,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openLiveChatSheet(bool isDark) {
+    _fetchRadioChat();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
+          ),
+          child: DraggableScrollableSheet(
+            initialChildSize: 0.78,
+            minChildSize: 0.52,
+            maxChildSize: 0.94,
+            expand: false,
+            builder: (_, scrollController) {
+              return StatefulBuilder(
+                builder: (ctx, setSheetState) {
+                  return ValueListenableBuilder<int>(
+                    valueListenable: _chatRefreshNotifier,
+                    builder: (_, __, ___) {
+                      final allMsgs = _radioChatMessages;
+                      final sheetBg =
+                          isDark ? const Color(0xFF15121D) : Colors.white;
+                      final textPrimary =
+                          isDark ? Colors.white : Colors.black87;
+                      final textSecondary =
+                          isDark ? Colors.white60 : Colors.black54;
+
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: sheetBg,
+                          borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(22)),
+                          border: Border.all(
+                            color: AppColors.primaryGold.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 10),
+                            Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: Colors.grey.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: _isLive
+                                          ? Colors.redAccent
+                                          : Colors.grey,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Live chat',
+                                          style: TextStyle(
+                                            color: AppColors.primaryGold,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          _isLive
+                                              ? (_broadcastTitle ??
+                                                  'Citygate Radio')
+                                              : 'Citygate Radio',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: Icon(Icons.close_rounded,
+                                        color: textSecondary),
+                                    onPressed: () => Navigator.pop(sheetCtx),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(
+                              height: 1,
+                              color: isDark ? Colors.white12 : Colors.black12,
+                            ),
+                            Expanded(
+                              child: allMsgs.isEmpty
+                                  ? Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(24),
+                                        child: Text(
+                                          'Say Amen or drop a greeting while listening live.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            color: textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      controller: scrollController,
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, 12, 16, 12),
+                                      itemCount: allMsgs.length,
+                                      itemBuilder: (_, idx) {
+                                        final msg = allMsgs[idx];
+                                        final initials = msg.senderName.isNotEmpty
+                                            ? msg.senderName
+                                                .split(' ')
+                                                .where((w) => w.isNotEmpty)
+                                                .take(2)
+                                                .map((w) => w[0].toUpperCase())
+                                                .join()
+                                            : '?';
+                                        return Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 14),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              CircleAvatar(
+                                                radius: 17,
+                                                backgroundColor: isDark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.14)
+                                                    : AppColors.primaryGold
+                                                        .withValues(alpha: 0.2),
+                                                backgroundImage: msg
+                                                        .senderPhoto.isNotEmpty
+                                                    ? NetworkImage(
+                                                        msg.senderPhoto)
+                                                    : null,
+                                                child: msg.senderPhoto.isEmpty
+                                                    ? Text(
+                                                        initials,
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: isDark
+                                                              ? Colors.white
+                                                              : AppColors
+                                                                  .primaryGold,
+                                                        ),
+                                                      )
+                                                    : null,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
+                                                      children: [
+                                                        Flexible(
+                                                          child: Text(
+                                                            msg.senderName,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 13,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                              color:
+                                                                  textPrimary,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 6),
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal: 5,
+                                                                  vertical:
+                                                                      1.5),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: Colors
+                                                                .redAccent
+                                                                .withValues(
+                                                                    alpha:
+                                                                        0.22),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        4),
+                                                          ),
+                                                          child: const Text(
+                                                            'LIVE',
+                                                            style: TextStyle(
+                                                              color: Colors
+                                                                  .redAccent,
+                                                              fontSize: 9,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 6),
+                                                        Text(
+                                                          msg.relativeTime,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            color:
+                                                                textSecondary,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      msg.text,
+                                                      style: TextStyle(
+                                                        fontSize: 13.5,
+                                                        height: 1.35,
+                                                        color: textPrimary,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 5),
+                                                    Row(
+                                                      children: [
+                                                        InkWell(
+                                                          onTap: () {
+                                                            setSheetState(() {
+                                                              _showChatEmojis =
+                                                                  true;
+                                                              _replyingToSender =
+                                                                  msg.senderName;
+                                                            });
+                                                          },
+                                                          child: Icon(
+                                                            Icons
+                                                                .add_reaction_outlined,
+                                                            size: 16,
+                                                            color:
+                                                                textSecondary,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 14),
+                                                        InkWell(
+                                                          onTap: () {
+                                                            setSheetState(() {
+                                                              _replyingToSender =
+                                                                  msg.senderName;
+                                                            });
+                                                          },
+                                                          child: Text(
+                                                            'Reply',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                              color:
+                                                                  textSecondary,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                            Divider(
+                              height: 1,
+                              color: isDark ? Colors.white12 : Colors.black12,
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(
+                                        children: [
+                                          ('amen', 'ðŸ™'),
+                                          ('praise', 'ðŸ™Œ'),
+                                          ('love', 'â¤ï¸'),
+                                          ('blessed', 'ðŸ”¥'),
+                                        ].map((item) {
+                                          return Padding(
+                                            padding: const EdgeInsets.only(
+                                                right: 8),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                              onTap: () {
+                                                if (_isLive) {
+                                                  _sendReaction(
+                                                      item.$1, item.$2);
+                                                }
+                                                _insertChatEmoji(item.$2);
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 11,
+                                                        vertical: 6),
+                                                decoration: BoxDecoration(
+                                                  color: isDark
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.08)
+                                                      : const Color(0xFFF3F0EA),
+                                                  borderRadius:
+                                                      BorderRadius.circular(18),
+                                                ),
+                                                child: Text(item.$2,
+                                                    style: const TextStyle(
+                                                        fontSize: 17)),
+                                              ),
+                                            ),
+                                          );
+                                        }).toList()
+                                          ..add(
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                  right: 8),
+                                              child: InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(18),
+                                                onTap: () {
+                                                  _insertChatEmoji('ðŸ™ Amen! ');
+                                                },
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 13,
+                                                      vertical: 7),
+                                                  decoration: BoxDecoration(
+                                                    color: isDark
+                                                        ? Colors.white
+                                                            .withValues(
+                                                                alpha: 0.08)
+                                                        : const Color(
+                                                            0xFFF3F0EA),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            18),
+                                                  ),
+                                                  child: const Text(
+                                                    'Amen',
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color:
+                                                          AppColors.primaryGold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () => setSheetState(
+                                        () => _showChatEmojis = !_showChatEmojis),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(7),
+                                      decoration: BoxDecoration(
+                                        color: _showChatEmojis
+                                            ? AppColors.primaryGold
+                                                .withValues(alpha: 0.22)
+                                            : (isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.08)
+                                                : const Color(0xFFF3F0EA)),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.add_reaction_outlined,
+                                        size: 19,
+                                        color: AppColors.primaryGold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (_showChatEmojis)
+                              Container(
+                                height: 140,
+                                margin:
+                                    const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.05)
+                                      : const Color(0xFFF6F4EF),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: GridView.builder(
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 8,
+                                    mainAxisSpacing: 6,
+                                    crossAxisSpacing: 6,
+                                  ),
+                                  itemCount: _chatEmojis.length,
+                                  itemBuilder: (_, idx) {
+                                    final emoji = _chatEmojis[idx];
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () => _insertChatEmoji(emoji),
+                                      child: Center(
+                                        child: Text(emoji,
+                                            style:
+                                                const TextStyle(fontSize: 20)),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            if (_replyingToSender != null)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 2, 12, 2),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Replying to $_replyingToSender',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => setSheetState(
+                                          () => _replyingToSender = null),
+                                      child: Icon(Icons.close_rounded,
+                                          size: 16, color: textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            SafeArea(
+                              top: false,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _chatController,
+                                        textInputAction: TextInputAction.send,
+                                        onSubmitted: (_) =>
+                                            _sendLiveChatMessage(),
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          color: textPrimary,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText: _replyingToSender != null
+                                              ? 'Write a reply...'
+                                              : 'Say Amen or share a thought...',
+                                          hintStyle: TextStyle(
+                                            fontSize: 13,
+                                            color: isDark
+                                                ? Colors.white38
+                                                : Colors.black45,
+                                          ),
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  horizontal: 14, vertical: 10),
+                                          filled: true,
+                                          fillColor: isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.08)
+                                              : const Color(0xFFF6F4EF),
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(22),
+                                            borderSide: BorderSide.none,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    CircleAvatar(
+                                      radius: 19,
+                                      backgroundColor: AppColors.primaryGold,
+                                      child: IconButton(
+                                        padding: EdgeInsets.zero,
+                                        icon: _chatSending
+                                            ? const SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: Colors.black,
+                                                ),
+                                              )
+                                            : const Icon(Icons.send_rounded,
+                                                size: 18, color: Colors.black),
+                                        onPressed: _chatSending
+                                            ? null
+                                            : _sendLiveChatMessage,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
