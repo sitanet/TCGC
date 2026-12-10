@@ -27,6 +27,7 @@ import '../../bloc/ask_wing_ai/ask_wing_ai_cubit.dart';
 import '../../widgets/ask_wing_ai/ai_consent_dialog.dart';
 import '../../../data/services/church_announcement_service.dart';
 import '../../widgets/church_announcement_dialog.dart';
+import '../../widgets/home_flyer_modal.dart';
 import '../../widgets/auth_required_sheet.dart';
 import '../auth/auth_flow_page.dart';
 import '../../../data/services/restream_service.dart';
@@ -44,6 +45,7 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   final DataService _dataService = DataService();
   final InterestsService _interestsService = InterestsService();
+  static bool _hasShownHomeModalThisSession = false;
 
   String _formatDateClean(DateTime date) {
     const months = [
@@ -135,10 +137,11 @@ class _HomePageState extends ConsumerState<HomePage> {
       if (mounted) _loadMixlrLiveStatus();
     });
     // Load data after first frame
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       _initServices();
       _loadData();
-      _checkChurchAnnouncement();
+      await _checkChurchAnnouncement();
+      await _checkHomeFlyerModal();
     });
   }
 
@@ -175,6 +178,30 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     }
 
+  }
+
+  Future<void> _checkHomeFlyerModal() async {
+    if (_hasShownHomeModalThisSession) return;
+    try {
+      final resp = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/home-modal/'))
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200 || !mounted) return;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (data['enabled'] != true) return;
+      final rawSlides = data['slides'];
+      if (rawSlides is! List || rawSlides.isEmpty) return;
+      final slides = rawSlides
+          .whereType<Map<String, dynamic>>()
+          .map(HomeFlyerSlide.fromJson)
+          .where((s) => s.imageUrl.isNotEmpty)
+          .toList();
+      if (slides.isEmpty || !mounted) return;
+      _hasShownHomeModalThisSession = true;
+      await HomeFlyerModal.show(context, slides);
+    } catch (e) {
+      debugPrint('Error checking home flyer modal: $e');
+    }
   }
 
 
