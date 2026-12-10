@@ -26,26 +26,6 @@ class _FloatingRadioReaction {
   });
 }
 
-class _RadioListener {
-  final int? id;
-  final String name;
-  final String photoUrl;
-  final bool isPlaying;
-  _RadioListener({
-    this.id,
-    required this.name,
-    required this.photoUrl,
-    required this.isPlaying,
-  });
-
-  factory _RadioListener.fromJson(Map<String, dynamic> j) => _RadioListener(
-        id: (j['id'] as num?)?.toInt(),
-        name: (j['name']?.toString() ?? 'Member').trim(),
-        photoUrl: j['photo_url']?.toString() ?? '',
-        isPlaying: j['is_playing'] == true,
-      );
-}
-
 class _RadioChatMessage {
   final String id;
   final String senderName;
@@ -149,7 +129,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   String? _replyingToSender;
   String? _replyingToText;
   String? _reactingToMessageId;
-  bool _chatSending = false;
   bool _showChatEmojis = false;
   static const List<String> _chatEmojis = [
     '🙏', '🔥', '❤️', '🙌', '👏', '✨', '😊', '😂',
@@ -161,7 +140,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     '👍', '👌', '✌️', '☝️', '🤲', '🙇', '🧎', '🔊',
     '🎧', '📻', '✍️', '📝', '💬', '🗣️', '🔔', '🎊',
   ];
-  List<_RadioListener> _radioListeners = [];
   List<_RadioChatMessage> _radioChatMessages = [];
   Timer? _radioHeartbeatTimer;
   late final String _radioClientId =
@@ -273,7 +251,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
       }
-      final resp = await http
+      await http
           .post(
             Uri.parse('${ApiConstants.baseUrl}/livestream/heartbeat/'),
             headers: headers,
@@ -284,16 +262,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             }),
           )
           .timeout(const Duration(seconds: 6));
-      if (!leaving && resp.statusCode == 200 && mounted) {
-        final data = jsonDecode(resp.body) as Map<String, dynamic>;
-        final rawList = (data['listeners'] as List?) ?? const [];
-        setState(() {
-          _radioListeners = rawList
-              .whereType<Map<String, dynamic>>()
-              .map(_RadioListener.fromJson)
-              .toList();
-        });
-      }
     } catch (_) {}
   }
 
@@ -346,12 +314,40 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       return;
     }
     HapticFeedback.selectionClick();
-    try {
-      final isRegistered =
-          _radioListeners.any((l) => l.id?.toString() == me.id);
-      if (!isRegistered) {
-        await _sendRadioHeartbeat();
+    // Optimistic local toggle for instant UI response
+    final uid = me.id.toString();
+    final idx = _radioChatMessages.indexWhere((m) => m.id == messageId);
+    if (idx != -1) {
+      final old = _radioChatMessages[idx];
+      final nextReacts = <String, List<String>>{};
+      old.reactions.forEach((k, v) => nextReacts[k] = List<String>.from(v));
+      final list = nextReacts[emoji] ?? <String>[];
+      if (list.contains(uid)) {
+        list.remove(uid);
+      } else {
+        list.add(uid);
       }
+      if (list.isEmpty) {
+        nextReacts.remove(emoji);
+      } else {
+        nextReacts[emoji] = list;
+      }
+      setState(() {
+        _radioChatMessages[idx] = _RadioChatMessage(
+          id: old.id,
+          senderName: old.senderName,
+          senderPhoto: old.senderPhoto,
+          text: old.text,
+          ts: old.ts,
+          replyToSender: old.replyToSender,
+          replyToText: old.replyToText,
+          reactions: nextReacts,
+        );
+        _reactingToMessageId = null;
+      });
+      _chatRefreshNotifier.value++;
+    }
+    try {
       final resp = await http
           .post(
             Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'),
@@ -382,12 +378,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   }
 
   Future<void> _sendLiveChatMessage() async {
+    if (!_isLive) return;
     final text = _chatController.text.trim();
-    if (text.isEmpty || _chatSending) return;
+    if (text.isEmpty) return;
     final auth = ref.read(authChangeNotifierProvider);
     final me = auth.user;
-    final token = await _getAuthToken();
-    if (!auth.isAuthenticated || me == null || token == null || token.isEmpty) {
+    if (!auth.isAuthenticated || me == null) {
       if (mounted) AuthFlowPage.open(context);
       return;
     }
@@ -395,19 +391,36 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     final replyId = _replyingToId;
     final replySender = _replyingToSender;
     final replyText = _replyingToText;
+    final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
+    final senderName = me.fullName.trim().isNotEmpty
+        ? me.fullName.trim()
+        : me.email.split('@').first;
+    final optimisticMsg = _RadioChatMessage(
+      id: tempId,
+      senderName: senderName,
+      senderPhoto: me.photoUrl ?? '',
+      text: text,
+      ts: DateTime.now().millisecondsSinceEpoch / 1000.0,
+      replyToSender: replySender,
+      replyToText: replyText,
+      reactions: const {},
+    );
+
     HapticFeedback.lightImpact();
     _chatController.clear();
     _replyingToId = null;
     _replyingToSender = null;
     _replyingToText = null;
-    setState(() => _chatSending = true);
+    setState(() {
+      _radioChatMessages = [..._radioChatMessages, optimisticMsg];
+    });
     _chatRefreshNotifier.value++;
+
     try {
-      // Ensure this user's active radio connection heartbeat is registered
-      final isRegistered =
-          _radioListeners.any((l) => l.id?.toString() == me.id);
-      if (!isRegistered) {
-        await _sendRadioHeartbeat();
+      final token = await _getAuthToken();
+      if (token == null || token.isEmpty) {
+        if (mounted) AuthFlowPage.open(context);
+        return;
       }
       final payload = <String, dynamic>{'text': text};
       if (replyId != null && replyId.isNotEmpty) {
@@ -443,9 +456,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         );
       }
     } catch (_) {}
-    if (mounted) {
-      setState(() => _chatSending = false);
-    }
   }
 
   Future<void> _fetchLiveStatus({bool silent = false}) async {
@@ -489,13 +499,6 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             _listenerCount = listeners;
             if (rawReactions is Map) {
               _applyServerReactions(rawReactions);
-            }
-            final rawListeners = data['radio_listeners'];
-            if (rawListeners is List) {
-              _radioListeners = rawListeners
-                  .whereType<Map<String, dynamic>>()
-                  .map(_RadioListener.fromJson)
-                  .toList();
             }
             _isCheckingStatus = false;
           });
@@ -1410,18 +1413,32 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   Widget _buildLiveChatLauncherBar(bool isDark) {
     final msgCount = _radioChatMessages.length;
     final latest = _radioChatMessages.isNotEmpty ? _radioChatMessages.last : null;
-    final preview = latest != null
-        ? '${latest.senderName.split(' ').first}: ${latest.text}'
-        : 'Tap to join fellowship chat & react live';
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
+    final preview = !_isLive
+        ? 'Chat is active when Citygate Radio is on air'
+        : (latest != null
+            ? '${latest.senderName.split(' ').first}: ${latest.text}'
+            : 'Tap to join fellowship chat & react live');
+    return Opacity(
+      opacity: _isLive ? 1.0 : 0.55,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(20),
-        onTap: () {
-          HapticFeedback.lightImpact();
-          _openLiveChatSheet(isDark);
-        },
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: _isLive
+              ? () {
+                  HapticFeedback.lightImpact();
+                  _openLiveChatSheet(isDark);
+                }
+              : () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          'Live chat is only active when Citygate Radio is on air.'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
@@ -1524,25 +1541,32 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 padding:
                     const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFE082), AppColors.primaryGold],
-                  ),
+                  gradient: _isLive
+                      ? const LinearGradient(
+                          colors: [Color(0xFFFFE082), AppColors.primaryGold],
+                        )
+                      : null,
+                  color: _isLive
+                      ? null
+                      : Colors.white.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Join',
+                      _isLive ? 'Join' : 'Off Air',
                       style: TextStyle(
-                        color: Colors.black,
+                        color: _isLive ? Colors.black : Colors.white60,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    SizedBox(width: 2),
-                    Icon(Icons.keyboard_arrow_up_rounded,
-                        size: 16, color: Colors.black),
+                    if (_isLive) ...[
+                      const SizedBox(width: 2),
+                      const Icon(Icons.keyboard_arrow_up_rounded,
+                          size: 16, color: Colors.black),
+                    ],
                   ],
                 ),
               ),
@@ -1550,6 +1574,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -2377,6 +2402,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                     Expanded(
                                       child: TextField(
                                         controller: _chatController,
+                                        enabled: _isLive,
                                         textInputAction: TextInputAction.send,
                                         onSubmitted: (_) =>
                                             _sendLiveChatMessage(),
@@ -2385,9 +2411,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                           color: textPrimary,
                                         ),
                                         decoration: InputDecoration(
-                                          hintText: _replyingToSender != null
-                                              ? 'Write a reply...'
-                                              : 'Say Amen or share a thought...',
+                                          hintText: !_isLive
+                                              ? 'Chat is active when radio is on air'
+                                              : (_replyingToSender != null
+                                                  ? 'Write a reply...'
+                                                  : 'Say Amen or share a thought...'),
                                           hintStyle: TextStyle(
                                             fontSize: 13,
                                             color: isDark
@@ -2417,21 +2445,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                       backgroundColor: AppColors.primaryGold,
                                       child: IconButton(
                                         padding: EdgeInsets.zero,
-                                        icon: _chatSending
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: Colors.black,
-                                                ),
-                                              )
-                                            : const Icon(Icons.send_rounded,
-                                                size: 18, color: Colors.black),
-                                        onPressed: _chatSending
-                                            ? null
-                                            : _sendLiveChatMessage,
+                                        icon: const Icon(Icons.send_rounded,
+                                            size: 18, color: Colors.black),
+                                        onPressed: _sendLiveChatMessage,
                                       ),
                                     ),
                                   ],
