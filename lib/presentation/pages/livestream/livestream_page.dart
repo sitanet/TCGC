@@ -1459,12 +1459,12 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     final latest = _radioChatMessages.isNotEmpty ? _radioChatMessages.last : null;
     final preview = latest != null
         ? '${latest.senderName.split(' ').first}: ${latest.text}'
-        : 'Tap to open live chat & send reactions...';
+        : 'Tap to join fellowship chat & react live';
     return Material(
-      color: isDark ? const Color(0xFF181520) : Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         onTap: () {
           HapticFeedback.lightImpact();
           _openLiveChatSheet(isDark);
@@ -1472,22 +1472,42 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: AppColors.primaryGold.withValues(alpha: 0.35),
+            gradient: LinearGradient(
+              colors: isDark
+                  ? const [Color(0xFF231918), Color(0xFF15121B)]
+                  : const [Color(0xFFFFFCF6), Color(0xFFF6EFE0)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: AppColors.primaryGold.withValues(alpha: 0.42),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primaryGold.withValues(alpha: isDark ? 0.12 : 0.10),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Row(
             children: [
               Container(
-                width: 8,
-                height: 8,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: _isLive ? Colors.redAccent : Colors.grey,
-                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFE082), AppColors.primaryGold],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
                 ),
+                child: const Icon(Icons.forum_rounded,
+                    size: 18, color: Colors.black),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1495,11 +1515,20 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   children: [
                     Row(
                       children: [
-                        const Text(
-                          'Live chat',
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: _isLive ? Colors.redAccent : Colors.grey,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Live Chat',
                           style: TextStyle(
-                            color: AppColors.primaryGold,
-                            fontSize: 13,
+                            color: isDark ? const Color(0xFFFFE082) : const Color(0xFF8A6508),
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -1507,9 +1536,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
+                                horizontal: 7, vertical: 1.5),
                             decoration: BoxDecoration(
-                              color: AppColors.primaryGold.withValues(alpha: 0.18),
+                              color: AppColors.primaryGold.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
@@ -1531,7 +1560,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: isDark ? Colors.white60 : Colors.black54,
+                        color: isDark ? Colors.white70 : Colors.black54,
                       ),
                     ),
                   ],
@@ -1540,25 +1569,27 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               const SizedBox(width: 8),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryGold.withValues(alpha: 0.16),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFE082), AppColors.primaryGold],
+                  ),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Open',
+                      'Join',
                       style: TextStyle(
-                        color: AppColors.primaryGold,
+                        color: Colors.black,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     SizedBox(width: 2),
                     Icon(Icons.keyboard_arrow_up_rounded,
-                        size: 16, color: AppColors.primaryGold),
+                        size: 16, color: Colors.black),
                   ],
                 ),
               ),
@@ -1619,35 +1650,82 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                 borderRadius: BorderRadius.circular(2),
                               ),
                             ),
-                            Padding(
+                            Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: isDark
+                                      ? const [Color(0xFF251A17), Color(0xFF17131F)]
+                                      : const [Color(0xFFFDF8ED), Color(0xFFFFFFFF)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(22)),
+                              ),
                               padding:
-                                  const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                                  const EdgeInsets.fromLTRB(16, 12, 12, 12),
                               child: Row(
                                 children: [
                                   Container(
-                                    width: 8,
-                                    height: 8,
+                                    width: 36,
+                                    height: 36,
                                     decoration: BoxDecoration(
-                                      color: _isLive
-                                          ? Colors.redAccent
-                                          : Colors.grey,
-                                      shape: BoxShape.circle,
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFFFFE082),
+                                          AppColors.primaryGold
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
+                                    child: const Icon(Icons.forum_rounded,
+                                        size: 18, color: Colors.black),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text(
-                                          'Live chat',
-                                          style: TextStyle(
-                                            color: AppColors.primaryGold,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                        Row(
+                                          children: [
+                                            const Text(
+                                              'Citygate Radio Chat',
+                                              style: TextStyle(
+                                                color: AppColors.primaryGold,
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: _isLive
+                                                    ? Colors.redAccent
+                                                        .withValues(alpha: 0.2)
+                                                    : Colors.grey
+                                                        .withValues(alpha: 0.2),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                _isLive ? 'ON AIR' : 'STANDBY',
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: _isLive
+                                                      ? Colors.redAccent
+                                                      : textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
+                                        const SizedBox(height: 2),
                                         Text(
                                           _isLive
                                               ? (_broadcastTitle ??
@@ -1680,20 +1758,49 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                   ? Center(
                                       child: Padding(
                                         padding: const EdgeInsets.all(24),
-                                        child: Text(
-                                          'Say Amen or drop a greeting while listening live.',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            color: textSecondary,
-                                          ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 56,
+                                              height: 56,
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primaryGold
+                                                    .withValues(alpha: 0.14),
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(
+                                                Icons.forum_outlined,
+                                                color: AppColors.primaryGold,
+                                                size: 28,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              'Welcome to Live Chat',
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                                color: textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              'Say Amen or share a word while listening live.',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: textSecondary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     )
                                   : ListView.builder(
                                       controller: scrollController,
                                       padding: const EdgeInsets.fromLTRB(
-                                          16, 12, 16, 12),
+                                          14, 12, 14, 12),
                                       itemCount: allMsgs.length,
                                       itemBuilder: (_, idx) {
                                         final msg = allMsgs[idx];
@@ -1705,39 +1812,59 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                                 .map((w) => w[0].toUpperCase())
                                                 .join()
                                             : '?';
-                                        return Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 14),
+                                        return Container(
+                                          margin: const EdgeInsets.only(bottom: 10),
+                                          padding: const EdgeInsets.all(11),
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? const Color(0xFF1E1A2A)
+                                                : const Color(0xFFF9F6EE),
+                                            borderRadius: BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? AppColors.primaryGold.withValues(alpha: 0.14)
+                                                  : AppColors.primaryGold.withValues(alpha: 0.22),
+                                            ),
+                                          ),
                                           child: Row(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              CircleAvatar(
-                                                radius: 17,
-                                                backgroundColor: isDark
-                                                    ? Colors.white
-                                                        .withValues(alpha: 0.14)
-                                                    : AppColors.primaryGold
-                                                        .withValues(alpha: 0.2),
-                                                backgroundImage: msg
-                                                        .senderPhoto.isNotEmpty
-                                                    ? NetworkImage(
-                                                        msg.senderPhoto)
-                                                    : null,
-                                                child: msg.senderPhoto.isEmpty
-                                                    ? Text(
-                                                        initials,
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: isDark
-                                                              ? Colors.white
-                                                              : AppColors
-                                                                  .primaryGold,
-                                                        ),
-                                                      )
-                                                    : null,
+                                              Container(
+                                                padding: const EdgeInsets.all(1.5),
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: AppColors.primaryGold.withValues(alpha: 0.55),
+                                                    width: 1.3,
+                                                  ),
+                                                ),
+                                                child: CircleAvatar(
+                                                  radius: 16,
+                                                  backgroundColor: isDark
+                                                      ? Colors.white
+                                                          .withValues(alpha: 0.12)
+                                                      : AppColors.primaryGold
+                                                          .withValues(alpha: 0.2),
+                                                  backgroundImage: msg
+                                                          .senderPhoto.isNotEmpty
+                                                      ? NetworkImage(
+                                                          msg.senderPhoto)
+                                                      : null,
+                                                  child: msg.senderPhoto.isEmpty
+                                                      ? Text(
+                                                          initials,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: isDark
+                                                                ? const Color(0xFFFFE082)
+                                                                : const Color(0xFF8A6508),
+                                                          ),
+                                                        )
+                                                      : null,
+                                                ),
                                               ),
                                               const SizedBox(width: 10),
                                               Expanded(
