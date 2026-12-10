@@ -52,22 +52,43 @@ class _RadioChatMessage {
   final String senderPhoto;
   final String text;
   final double? ts;
+  final String? replyToSender;
+  final String? replyToText;
+  final Map<String, List<String>> reactions;
   _RadioChatMessage({
     required this.id,
     required this.senderName,
     required this.senderPhoto,
     required this.text,
     this.ts,
+    this.replyToSender,
+    this.replyToText,
+    this.reactions = const {},
   });
 
-  factory _RadioChatMessage.fromJson(Map<String, dynamic> j) =>
-      _RadioChatMessage(
-        id: j['id']?.toString() ?? '',
-        senderName: (j['sender_name']?.toString() ?? 'Member').trim(),
-        senderPhoto: j['sender_photo']?.toString() ?? '',
-        text: j['text']?.toString() ?? '',
-        ts: (j['ts'] as num?)?.toDouble(),
-      );
+  factory _RadioChatMessage.fromJson(Map<String, dynamic> j) {
+    final reply = j['reply_to'];
+    final rawReacts = j['reactions'];
+    final parsedReacts = <String, List<String>>{};
+    if (rawReacts is Map) {
+      rawReacts.forEach((k, v) {
+        if (v is List && v.isNotEmpty) {
+          parsedReacts[k.toString()] = v.map((e) => e.toString()).toList();
+        }
+      });
+    }
+    return _RadioChatMessage(
+      id: j['id']?.toString() ?? '',
+      senderName: (j['sender_name']?.toString() ?? 'Member').trim(),
+      senderPhoto: j['sender_photo']?.toString() ?? '',
+      text: j['text']?.toString() ?? '',
+      ts: (j['ts'] as num?)?.toDouble(),
+      replyToSender:
+          reply is Map ? reply['sender_name']?.toString() : null,
+      replyToText: reply is Map ? reply['text']?.toString() : null,
+      reactions: parsedReacts,
+    );
+  }
 
   String get relativeTime {
     if (ts == null || ts! <= 0) return 'live';
@@ -124,7 +145,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   // Live Radio Chat & Connected Listeners state
   final TextEditingController _chatController = TextEditingController();
   final ValueNotifier<int> _chatRefreshNotifier = ValueNotifier<int>(0);
+  String? _replyingToId;
   String? _replyingToSender;
+  String? _replyingToText;
+  String? _reactingToMessageId;
   bool _chatSending = false;
   bool _showChatEmojis = false;
   static const List<String> _chatEmojis = [
@@ -314,15 +338,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
   }
 
-  Future<void> _sendLiveChatMessage() async {
-    final rawText = _chatController.text.trim();
-    if (rawText.isEmpty || _chatSending) return;
-    final replyPrefix = _replyingToSender != null
-        ? '@${_replyingToSender!.split(' ').first} '
-        : '';
-    final text = replyPrefix.isNotEmpty && !rawText.startsWith('@')
-        ? '$replyPrefix$rawText'
-        : rawText;
+  Future<void> _toggleChatMessageReaction(
+      String messageId, String emoji) async {
     final auth = ref.read(authChangeNotifierProvider);
     final me = auth.user;
     final token = await _getAuthToken();
@@ -330,14 +347,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       if (mounted) AuthFlowPage.open(context);
       return;
     }
-
-    HapticFeedback.lightImpact();
-    _chatController.clear();
-    _replyingToSender = null;
-    setState(() => _chatSending = true);
-    _chatRefreshNotifier.value++;
+    HapticFeedback.selectionClick();
     try {
-      // Ensure this user's active radio connection heartbeat is registered
       final isRegistered =
           _radioListeners.any((l) => l.id?.toString() == me.id);
       if (!isRegistered) {
@@ -350,7 +361,70 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $token',
             },
-            body: jsonEncode({'text': text}),
+            body: jsonEncode({
+              'action': 'react',
+              'message_id': messageId,
+              'emoji': emoji,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      if ((resp.statusCode == 200 || resp.statusCode == 201) && mounted) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rawMsgs = (data['messages'] as List?) ?? const [];
+        setState(() {
+          _radioChatMessages = rawMsgs
+              .whereType<Map<String, dynamic>>()
+              .map(_RadioChatMessage.fromJson)
+              .toList();
+          _reactingToMessageId = null;
+        });
+        _chatRefreshNotifier.value++;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _sendLiveChatMessage() async {
+    final text = _chatController.text.trim();
+    if (text.isEmpty || _chatSending) return;
+    final auth = ref.read(authChangeNotifierProvider);
+    final me = auth.user;
+    final token = await _getAuthToken();
+    if (!auth.isAuthenticated || me == null || token == null || token.isEmpty) {
+      if (mounted) AuthFlowPage.open(context);
+      return;
+    }
+
+    final replyId = _replyingToId;
+    final replySender = _replyingToSender;
+    final replyText = _replyingToText;
+    HapticFeedback.lightImpact();
+    _chatController.clear();
+    _replyingToId = null;
+    _replyingToSender = null;
+    _replyingToText = null;
+    setState(() => _chatSending = true);
+    _chatRefreshNotifier.value++;
+    try {
+      // Ensure this user's active radio connection heartbeat is registered
+      final isRegistered =
+          _radioListeners.any((l) => l.id?.toString() == me.id);
+      if (!isRegistered) {
+        await _sendRadioHeartbeat();
+      }
+      final payload = <String, dynamic>{'text': text};
+      if (replyId != null && replyId.isNotEmpty) {
+        payload['reply_to_id'] = replyId;
+        payload['reply_to_sender'] = replySender ?? '';
+        payload['reply_to_text'] = replyText ?? '';
+      }
+      final resp = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 6));
       if ((resp.statusCode == 200 || resp.statusCode == 201) && mounted) {
@@ -1861,6 +1935,48 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                                         ),
                                                       ],
                                                     ),
+                                                    if (msg.replyToSender != null &&
+                                                        msg.replyToSender!
+                                                            .isNotEmpty) ...[
+                                                      const SizedBox(height: 4),
+                                                      Container(
+                                                        padding: const EdgeInsets
+                                                            .symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 4),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: isDark
+                                                              ? Colors.white
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.06)
+                                                              : const Color(
+                                                                  0xFFF4F1EA),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                          border: const Border(
+                                                            left: BorderSide(
+                                                              color: AppColors
+                                                                  .primaryGold,
+                                                              width: 2.5,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        child: Text(
+                                                          '${msg.replyToSender}: ${msg.replyToText ?? ''}',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            color:
+                                                                textSecondary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
                                                     const SizedBox(height: 3),
                                                     Text(
                                                       msg.text,
@@ -1870,49 +1986,241 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                                         color: textPrimary,
                                                       ),
                                                     ),
+                                                    if (msg.reactions
+                                                        .isNotEmpty) ...[
+                                                      const SizedBox(height: 6),
+                                                      Wrap(
+                                                        spacing: 6,
+                                                        runSpacing: 4,
+                                                        children: msg.reactions
+                                                            .entries
+                                                            .map((entry) {
+                                                          final myId = ref
+                                                              .read(
+                                                                  authChangeNotifierProvider)
+                                                              .user
+                                                              ?.id;
+                                                          final iReacted =
+                                                              myId != null &&
+                                                                  entry.value
+                                                                      .contains(
+                                                                          myId);
+                                                          return InkWell(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        12),
+                                                            onTap: () =>
+                                                                _toggleChatMessageReaction(
+                                                                    msg.id,
+                                                                    entry.key),
+                                                            child: Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                      horizontal:
+                                                                          7,
+                                                                      vertical:
+                                                                          3),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: iReacted
+                                                                    ? AppColors
+                                                                        .primaryGold
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.22)
+                                                                    : (isDark
+                                                                        ? Colors.white.withValues(
+                                                                            alpha:
+                                                                                0.08)
+                                                                        : const Color(
+                                                                            0xFFF3F0EA)),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            12),
+                                                                border: iReacted
+                                                                    ? Border.all(
+                                                                        color: AppColors
+                                                                            .primaryGold,
+                                                                        width:
+                                                                            1)
+                                                                    : null,
+                                                              ),
+                                                              child: Text(
+                                                                '${entry.key} ${entry.value.length}',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize:
+                                                                      11.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color:
+                                                                      textPrimary,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          );
+                                                        }).toList(),
+                                                      ),
+                                                    ],
                                                     const SizedBox(height: 5),
                                                     Row(
                                                       children: [
                                                         InkWell(
                                                           onTap: () {
                                                             setSheetState(() {
-                                                              _showChatEmojis =
-                                                                  true;
-                                                              _replyingToSender =
-                                                                  msg.senderName;
+                                                              _reactingToMessageId =
+                                                                  _reactingToMessageId ==
+                                                                          msg.id
+                                                                      ? null
+                                                                      : msg.id;
                                                             });
                                                           },
-                                                          child: Icon(
-                                                            Icons
-                                                                .add_reaction_outlined,
-                                                            size: 16,
-                                                            color:
-                                                                textSecondary,
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                Icons
+                                                                    .add_reaction_outlined,
+                                                                size: 15,
+                                                                color: _reactingToMessageId ==
+                                                                        msg.id
+                                                                    ? AppColors
+                                                                        .primaryGold
+                                                                    : textSecondary,
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 4),
+                                                              Text(
+                                                                'React',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize:
+                                                                      11.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: _reactingToMessageId ==
+                                                                          msg.id
+                                                                      ? AppColors
+                                                                          .primaryGold
+                                                                      : textSecondary,
+                                                                ),
+                                                              ),
+                                                            ],
                                                           ),
                                                         ),
                                                         const SizedBox(
-                                                            width: 14),
+                                                            width: 16),
                                                         InkWell(
                                                           onTap: () {
                                                             setSheetState(() {
+                                                              _replyingToId =
+                                                                  msg.id;
                                                               _replyingToSender =
                                                                   msg.senderName;
+                                                              _replyingToText =
+                                                                  msg.text;
                                                             });
                                                           },
-                                                          child: Text(
-                                                            'Reply',
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              color:
-                                                                  textSecondary,
-                                                            ),
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                Icons
+                                                                    .reply_rounded,
+                                                                size: 15,
+                                                                color:
+                                                                    textSecondary,
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 4),
+                                                              Text(
+                                                                'Reply',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize:
+                                                                      11.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color:
+                                                                      textSecondary,
+                                                                ),
+                                                              ),
+                                                            ],
                                                           ),
                                                         ),
                                                       ],
                                                     ),
+                                                    if (_reactingToMessageId ==
+                                                        msg.id) ...[
+                                                      const SizedBox(height: 6),
+                                                      SizedBox(
+                                                        height: 34,
+                                                        child:
+                                                            ListView.separated(
+                                                          scrollDirection:
+                                                              Axis.horizontal,
+                                                          itemCount: 16,
+                                                          separatorBuilder:
+                                                              (_, __) =>
+                                                                  const SizedBox(
+                                                                      width: 6),
+                                                          itemBuilder:
+                                                              (_, rIdx) {
+                                                            final rEmoji =
+                                                                _chatEmojis[
+                                                                    rIdx];
+                                                            return InkWell(
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          16),
+                                                              onTap: () =>
+                                                                  _toggleChatMessageReaction(
+                                                                      msg.id,
+                                                                      rEmoji),
+                                                              child: Container(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .symmetric(
+                                                                        horizontal:
+                                                                            8,
+                                                                        vertical:
+                                                                            4),
+                                                                decoration:
+                                                                    BoxDecoration(
+                                                                  color: isDark
+                                                                      ? Colors
+                                                                          .white
+                                                                          .withValues(
+                                                                              alpha: 0.08)
+                                                                      : const Color(
+                                                                          0xFFF3F0EA),
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              16),
+                                                                ),
+                                                                child: Text(
+                                                                    rEmoji,
+                                                                    style: const TextStyle(
+                                                                        fontSize:
+                                                                            17)),
+                                                              ),
+                                                            );
+                                                          },
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ],
                                                 ),
                                               ),
@@ -2094,8 +2402,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                       ),
                                     ),
                                     InkWell(
-                                      onTap: () => setSheetState(
-                                          () => _replyingToSender = null),
+                                      onTap: () => setSheetState(() {
+                                        _replyingToId = null;
+                                        _replyingToSender = null;
+                                        _replyingToText = null;
+                                      }),
                                       child: Icon(Icons.close_rounded,
                                           size: 16, color: textSecondary),
                                     ),
