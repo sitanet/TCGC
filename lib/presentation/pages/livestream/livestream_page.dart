@@ -35,6 +35,7 @@ class _RadioChatMessage {
   final String? replyToSender;
   final String? replyToText;
   final Map<String, List<String>> reactions;
+  final bool isHelpdesk;
   _RadioChatMessage({
     required this.id,
     required this.senderName,
@@ -44,6 +45,7 @@ class _RadioChatMessage {
     this.replyToSender,
     this.replyToText,
     this.reactions = const {},
+    this.isHelpdesk = false,
   });
 
   factory _RadioChatMessage.fromJson(Map<String, dynamic> j) {
@@ -67,6 +69,8 @@ class _RadioChatMessage {
           reply is Map ? reply['sender_name']?.toString() : null,
       replyToText: reply is Map ? reply['text']?.toString() : null,
       reactions: parsedReacts,
+      isHelpdesk: j['is_helpdesk'] == true ||
+          (j['sender_name']?.toString().trim() == '@Citygate_helpdesk'),
     );
   }
 
@@ -130,6 +134,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   String? _replyingToText;
   String? _reactingToMessageId;
   bool _showChatEmojis = false;
+  bool _canSendAsHelpdesk = false;
+  bool _sendAsHelpdesk = false;
   static const List<String> _chatEmojis = [
     '🙏', '🔥', '❤️', '🙌', '👏', '✨', '😊', '😂',
     '🥹', '😭', '🕊️', '💯', '🎶', '⛪', '📖', '💪',
@@ -267,13 +273,22 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
 
   Future<void> _fetchRadioChat() async {
     try {
+      final token = await _getAuthToken();
+      final headers = <String, String>{};
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
       final resp = await http
-          .get(Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'))
+          .get(
+            Uri.parse('${ApiConstants.baseUrl}/livestream/chat/'),
+            headers: headers,
+          )
           .timeout(const Duration(seconds: 6));
       if (resp.statusCode == 200 && mounted) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         final rawMsgs = (data['messages'] as List?) ?? const [];
         setState(() {
+          _canSendAsHelpdesk = data['can_send_as_helpdesk'] == true;
           _radioChatMessages = rawMsgs
               .whereType<Map<String, dynamic>>()
               .map(_RadioChatMessage.fromJson)
@@ -392,18 +407,22 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     final replySender = _replyingToSender;
     final replyText = _replyingToText;
     final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
-    final senderName = me.fullName.trim().isNotEmpty
-        ? me.fullName.trim()
-        : me.email.split('@').first;
+    final sendAsHd = _canSendAsHelpdesk && _sendAsHelpdesk;
+    final senderName = sendAsHd
+        ? '@Citygate_helpdesk'
+        : (me.fullName.trim().isNotEmpty
+            ? me.fullName.trim()
+            : me.email.split('@').first);
     final optimisticMsg = _RadioChatMessage(
       id: tempId,
       senderName: senderName,
-      senderPhoto: me.photoUrl ?? '',
+      senderPhoto: sendAsHd ? '' : (me.photoUrl ?? ''),
       text: text,
       ts: DateTime.now().millisecondsSinceEpoch / 1000.0,
       replyToSender: replySender,
       replyToText: replyText,
       reactions: const {},
+      isHelpdesk: sendAsHd,
     );
 
     HapticFeedback.lightImpact();
@@ -423,6 +442,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         return;
       }
       final payload = <String, dynamic>{'text': text};
+      if (sendAsHd) {
+        payload['as_helpdesk'] = true;
+      }
       if (replyId != null && replyId.isNotEmpty) {
         payload['reply_to_id'] = replyId;
         payload['reply_to_sender'] = replySender ?? '';
@@ -1853,20 +1875,46 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                                     Row(
                                                       children: [
                                                         Flexible(
-                                                          child: Text(
-                                                            msg.senderName,
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 13,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                              color:
-                                                                  textPrimary,
-                                                            ),
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              if (msg
+                                                                  .isHelpdesk) ...[
+                                                                const Icon(
+                                                                  Icons
+                                                                      .verified_rounded,
+                                                                  size: 13,
+                                                                  color: AppColors
+                                                                      .primaryGold,
+                                                                ),
+                                                                const SizedBox(
+                                                                    width: 4),
+                                                              ],
+                                                              Flexible(
+                                                                child: Text(
+                                                                  msg.senderName,
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style:
+                                                                      TextStyle(
+                                                                    fontSize:
+                                                                        13,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w700,
+                                                                    color: msg
+                                                                            .isHelpdesk
+                                                                        ? AppColors
+                                                                            .primaryGold
+                                                                        : textPrimary,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
                                                           ),
                                                         ),
                                                         const SizedBox(
@@ -2388,6 +2436,65 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                                       }),
                                       child: Icon(Icons.close_rounded,
                                           size: 16, color: textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (_canSendAsHelpdesk && _isLive)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 2, 12, 2),
+                                child: Row(
+                                  children: [
+                                    GestureDetector(
+                                      onTap: () => setSheetState(() {
+                                        _sendAsHelpdesk = !_sendAsHelpdesk;
+                                      }),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: _sendAsHelpdesk
+                                              ? AppColors.primaryGold
+                                              : (isDark
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.08)
+                                                  : Colors.grey.shade200),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.primaryGold
+                                                .withValues(alpha: 0.5),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.support_agent_rounded,
+                                              size: 13,
+                                              color: _sendAsHelpdesk
+                                                  ? Colors.black
+                                                  : AppColors.primaryGold,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              _sendAsHelpdesk
+                                                  ? 'Sending as @Citygate_helpdesk'
+                                                  : 'Send as @Citygate_helpdesk',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: _sendAsHelpdesk
+                                                    ? Colors.black
+                                                    : (isDark
+                                                        ? Colors.white70
+                                                        : Colors.black87),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),

@@ -14,6 +14,7 @@ import '../../widgets/community/share_to_community_sheet.dart';
 import '../audio/audio_player_page.dart';
 import '../audio/transcript_list_page.dart';
 import 'chat_room_page.dart';
+import 'helpdesk_portal_page.dart';
 import '../auth/auth_flow_page.dart';
 
 class CommunityPage extends ConsumerStatefulWidget {
@@ -1536,6 +1537,41 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
             spacing: 8,
             runSpacing: 6,
             children: [
+              if (p.viewerIsHelpdesk)
+                GestureDetector(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const HelpDeskPortalPage(),
+                    ),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppColors.primaryGold, Color(0xFFF3D479)],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.support_agent_rounded,
+                            size: 13, color: Colors.black),
+                        SizedBox(width: 4),
+                        Text(
+                          '@Citygate_helpdesk Portal',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.black,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               GestureDetector(
                 onTap: () => _showMyFollowersSheet(context, isDark),
                 child: Container(
@@ -1682,7 +1718,13 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                       ? ClipOval(
                           child: AppImage(
                               imagePath: m.photoUrl!, width: 44, height: 44))
-                      : Text(
+                      : m.isHelpdeskAccount
+                          ? const Icon(
+                              Icons.support_agent_rounded,
+                              color: AppColors.primaryGold,
+                              size: 24,
+                            )
+                          : Text(
                           m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
                           style: TextStyle(
                             color: isOnline

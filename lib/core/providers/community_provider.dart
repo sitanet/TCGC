@@ -17,6 +17,7 @@ class OnlineMember {
   final int followersCount;
   final int unreadCount;
   final bool isRoomAdmin;
+  final bool isHelpdeskAccount;
   final bool isRestreaming;
   final int? listeningMessageId;
   final String? listeningMessageTitle;
@@ -35,6 +36,7 @@ class OnlineMember {
     this.followersCount = 0,
     this.unreadCount = 0,
     this.isRoomAdmin = false,
+    this.isHelpdeskAccount = false,
     this.isRestreaming = false,
     this.listeningMessageId,
     this.listeningMessageTitle,
@@ -59,6 +61,7 @@ class OnlineMember {
         followersCount: followersCount ?? this.followersCount,
         unreadCount: unreadCount ?? this.unreadCount,
         isRoomAdmin: isRoomAdmin,
+        isHelpdeskAccount: isHelpdeskAccount,
         isRestreaming: isRestreaming,
         listeningMessageId: listeningMessageId,
         listeningMessageTitle: listeningMessageTitle,
@@ -78,6 +81,7 @@ class OnlineMember {
         followersCount: j['followers_count'] ?? 0,
         unreadCount: j['unread_count'] ?? 0,
         isRoomAdmin: j['is_admin'] ?? false,
+        isHelpdeskAccount: j['is_helpdesk_account'] == true,
         isRestreaming: j['is_restreaming'] ?? false,
         listeningMessageId: j['listening_message_id'],
         listeningMessageTitle: j['listening_message_title'],
@@ -233,6 +237,11 @@ class CommunityProvider extends ChangeNotifier {
   int _onlineCount = 0;
   List<OnlineMember> _allMembers = [];
   int _myFollowersCount = 0;
+  bool _viewerIsHelpdesk = false;
+  int? _helpdeskUserId;
+
+  bool get viewerIsHelpdesk => _viewerIsHelpdesk;
+  int? get helpdeskUserId => _helpdeskUserId;
 
   int get myFollowersCount =>
       _myFollowersCount > 0 ? _myFollowersCount : myFollowers.length;
@@ -511,6 +520,8 @@ class CommunityProvider extends ChangeNotifier {
         _hasAccess = false;
       } else if (res.isSuccess) {
         _authExpired = false;
+        _viewerIsHelpdesk = res.data['viewer_is_helpdesk'] == true;
+        _helpdeskUserId = (res.data['helpdesk_user_id'] as num?)?.toInt();
         final list = res.data['members'] as List? ?? [];
         _allMembers = list.map((e) => OnlineMember.fromJson(e)).toList();
         _myFollowersCount = (res.data['my_followers_count'] as int?) ??
