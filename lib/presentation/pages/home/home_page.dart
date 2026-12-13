@@ -84,6 +84,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   static String? _staticLiveThumbnailUrl;
   static int _staticLiveOffsetSeconds = 0;
   static bool _staticLiveIsLooping = false;
+  static List<String> _staticLivePlaylistUrls = const [];
+  static int _staticLivePlaylistIndex = 0;
 
   List<Sermon> _sermons = [];
   List<BeginnerCategory> _beginnerCategories = [];
@@ -100,6 +102,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   String? _liveThumbnailUrl;
   int _liveOffsetSeconds = 0;
   bool _liveIsLooping = false;
+  List<String> _livePlaylistUrls = _staticLivePlaylistUrls;
+  int _livePlaylistIndex = _staticLivePlaylistIndex;
   Timer? _liveStatusTimer;
   bool _isLoading = true;
   bool _isFabMenuOpen = true;
@@ -234,6 +238,17 @@ class _HomePageState extends ConsumerState<HomePage> {
         final thumbUrl = data['thumbnail_url']?.toString().trim();
         final offsetSec = (data['offset_seconds'] as num?)?.toInt() ?? 0;
         final isLooping = data['is_looping'] == true;
+        final rawPlaylist = data['playlist'];
+        final playlistUrls = <String>[];
+        if (rawPlaylist is List) {
+          for (final item in rawPlaylist) {
+            if (item is Map && item['stream_url'] != null) {
+              final u = item['stream_url'].toString().trim();
+              if (u.isNotEmpty) playlistUrls.add(u);
+            }
+          }
+        }
+        final playlistIdx = (data['playlist_index'] as num?)?.toInt() ?? 0;
 
         _staticIsMixlrLive = isLive;
         _staticMixlrTitle = title;
@@ -243,6 +258,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         _staticLiveThumbnailUrl = (thumbUrl != null && thumbUrl.isNotEmpty) ? thumbUrl : null;
         _staticLiveOffsetSeconds = offsetSec;
         _staticLiveIsLooping = isLooping;
+        _staticLivePlaylistUrls = playlistUrls;
+        _staticLivePlaylistIndex = playlistIdx;
         if (mounted) {
           setState(() {
             _isMixlrLive = isLive;
@@ -253,6 +270,8 @@ class _HomePageState extends ConsumerState<HomePage> {
             _liveThumbnailUrl = _staticLiveThumbnailUrl;
             _liveOffsetSeconds = offsetSec;
             _liveIsLooping = isLooping;
+            _livePlaylistUrls = playlistUrls;
+            _livePlaylistIndex = playlistIdx;
           });
         }
         return;
@@ -1346,6 +1365,10 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ? Duration(seconds: _liveOffsetSeconds)
                 : null,
             isLooping: _liveSource == 'radio_restream' && _liveIsLooping,
+            playlistUrls: _liveSource == 'radio_restream' && _livePlaylistUrls.length > 1
+                ? _livePlaylistUrls
+                : null,
+            initialPlaylistIndex: _livePlaylistIndex,
           );
         }
       }

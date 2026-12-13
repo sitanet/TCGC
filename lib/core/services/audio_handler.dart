@@ -243,6 +243,8 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Duration? _liveInitialPosition;
   bool _liveLooping = false;
+  List<String>? _livePlaylistUrls;
+  int _liveInitialIndex = 0;
   bool _isLiveMode = false;
   bool _userStoppedLive = false;
   bool _isReconnectingLive = false;
@@ -272,6 +274,10 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
           _currentMediaItem!,
           initialPosition: resumePos,
           isLooping: _liveLooping,
+          playlistUrls: _livePlaylistUrls,
+          initialIndex: _livePlaylistUrls != null
+              ? (_player.currentIndex ?? _liveInitialIndex)
+              : 0,
           resetAttempts: false,
         );
         await _player.play();
@@ -290,9 +296,11 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     MediaItem item, {
     Duration? initialPosition,
     bool isLooping = false,
+    List<String>? playlistUrls,
+    int initialIndex = 0,
     bool resetAttempts = true,
   }) async {
-    debugPrint('Setting live audio source: $url (offset=$initialPosition, loop=$isLooping)');
+    debugPrint('Setting live audio source: $url (offset=$initialPosition, loop=$isLooping, tracks=${playlistUrls?.length ?? 1})');
     _isLiveMode = true;
     _userStoppedLive = false;
     _liveReconnectTimer?.cancel();
@@ -302,33 +310,64 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
     _lastPosition = initialPosition ?? Duration.zero;
     _liveInitialPosition = initialPosition;
     _liveLooping = isLooping;
+    _livePlaylistUrls = playlistUrls;
+    _liveInitialIndex = initialIndex;
     _liveSourceSetAt = DateTime.now();
     mediaItem.add(item);
 
-    final safeUrl = url.trim().contains(' ') ? Uri.encodeFull(url.trim()) : url.trim();
+    String encodeUrl(String raw) {
+      final t = raw.trim();
+      return t.contains(' ') ? Uri.encodeFull(t) : t;
+    }
+
+    final cleanPlaylist = (playlistUrls ?? const <String>[])
+        .map(encodeUrl)
+        .where((u) => u.isNotEmpty)
+        .toList();
+    final safeUrl = encodeUrl(url);
     final separator = safeUrl.contains('?') ? '&' : '?';
 
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        await _player.setLoopMode(isLooping ? LoopMode.one : LoopMode.off);
-        final freshUrl = initialPosition != null
-            ? safeUrl
-            : '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
-        await _player
-            .setAudioSource(
-              AudioSource.uri(
-                Uri.parse(freshUrl),
-                tag: item,
-              ),
-            )
-            .timeout(const Duration(seconds: 16));
-        if (initialPosition != null && initialPosition > Duration.zero) {
-          try {
-            await _player
-                .seek(initialPosition)
-                .timeout(const Duration(seconds: 6));
-          } catch (seekErr) {
-            debugPrint('Live initial seek skipped: $seekErr');
+        if (cleanPlaylist.length > 1) {
+          await _player.setLoopMode(isLooping ? LoopMode.all : LoopMode.off);
+          final safeIdx = initialIndex.clamp(0, cleanPlaylist.length - 1);
+          await _player
+              .setAudioSource(
+                ConcatenatingAudioSource(
+                  children: [
+                    for (final u in cleanPlaylist)
+                      AudioSource.uri(
+                        Uri.parse(u),
+                        tag: item,
+                      ),
+                  ],
+                ),
+                initialIndex: safeIdx,
+                initialPosition: initialPosition ?? Duration.zero,
+              )
+              .timeout(const Duration(seconds: 18));
+        } else {
+          await _player.setLoopMode(isLooping ? LoopMode.one : LoopMode.off);
+          final freshUrl = initialPosition != null
+              ? safeUrl
+              : '$safeUrl${separator}_t=${DateTime.now().millisecondsSinceEpoch}';
+          await _player
+              .setAudioSource(
+                AudioSource.uri(
+                  Uri.parse(freshUrl),
+                  tag: item,
+                ),
+              )
+              .timeout(const Duration(seconds: 16));
+          if (initialPosition != null && initialPosition > Duration.zero) {
+            try {
+              await _player
+                  .seek(initialPosition)
+                  .timeout(const Duration(seconds: 6));
+            } catch (seekErr) {
+              debugPrint('Live initial seek skipped: $seekErr');
+            }
           }
         }
         debugPrint('Live audio source set successfully (attempt ${attempt + 1})');

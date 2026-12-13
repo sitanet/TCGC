@@ -1021,6 +1021,8 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     String? artworkUrl,
     Duration? initialPosition,
     bool isLooping = false,
+    List<String>? playlistUrls,
+    int initialPlaylistIndex = 0,
   }) async {
     _errorMessage = null;
     _isLiveStream = true;
@@ -1069,6 +1071,8 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           mediaItem,
           initialPosition: initialPosition,
           isLooping: isLooping,
+          playlistUrls: playlistUrls?.map(_fixAudioUrl).toList(),
+          initialIndex: initialPlaylistIndex,
         );
         await _audioHandler!.setVolumeAndBoost(_radioVolume);
         await _audioHandler!.play();
@@ -1076,22 +1080,42 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         try {
           await _fallbackPlayer!.stop().timeout(const Duration(seconds: 2));
         } catch (_) {}
-        await _fallbackPlayer!.setLoopMode(isLooping ? LoopMode.one : LoopMode.off);
-        final sep = fixedUrl.contains('?') ? '&' : '?';
-        final freshUrl = initialPosition != null
-            ? fixedUrl
-            : '$fixedUrl${sep}_t=${DateTime.now().millisecondsSinceEpoch}';
-        await _fallbackPlayer!
-            .setAudioSource(
-              AudioSource.uri(Uri.parse(freshUrl)),
-            )
-            .timeout(const Duration(seconds: 16));
-        if (initialPosition != null && initialPosition > Duration.zero) {
-          try {
-            await _fallbackPlayer!
-                .seek(initialPosition)
-                .timeout(const Duration(seconds: 6));
-          } catch (_) {}
+        final cleanList = (playlistUrls ?? const <String>[])
+            .map(_fixAudioUrl)
+            .where((u) => u.isNotEmpty)
+            .toList();
+        if (cleanList.length > 1) {
+          await _fallbackPlayer!.setLoopMode(isLooping ? LoopMode.all : LoopMode.off);
+          final safeIdx = initialPlaylistIndex.clamp(0, cleanList.length - 1);
+          await _fallbackPlayer!
+              .setAudioSource(
+                ConcatenatingAudioSource(
+                  children: [
+                    for (final u in cleanList) AudioSource.uri(Uri.parse(u)),
+                  ],
+                ),
+                initialIndex: safeIdx,
+                initialPosition: initialPosition ?? Duration.zero,
+              )
+              .timeout(const Duration(seconds: 16));
+        } else {
+          await _fallbackPlayer!.setLoopMode(isLooping ? LoopMode.one : LoopMode.off);
+          final sep = fixedUrl.contains('?') ? '&' : '?';
+          final freshUrl = initialPosition != null
+              ? fixedUrl
+              : '$fixedUrl${sep}_t=${DateTime.now().millisecondsSinceEpoch}';
+          await _fallbackPlayer!
+              .setAudioSource(
+                AudioSource.uri(Uri.parse(freshUrl)),
+              )
+              .timeout(const Duration(seconds: 16));
+          if (initialPosition != null && initialPosition > Duration.zero) {
+            try {
+              await _fallbackPlayer!
+                  .seek(initialPosition)
+                  .timeout(const Duration(seconds: 6));
+            } catch (_) {}
+          }
         }
         await _fallbackPlayer!.play();
       }

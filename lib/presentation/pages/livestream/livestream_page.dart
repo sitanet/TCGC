@@ -116,6 +116,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   bool _isRadioRestream = false;
   int _restreamOffsetSeconds = 0;
   bool _isRadioLooping = false;
+  List<String> _restreamPlaylistUrls = const [];
+  int _restreamPlaylistIndex = 0;
   int _listenerCount = 0;
   Timer? _statusPollTimer;
   final Map<String, int> _reactionCounts = {
@@ -237,6 +239,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               ? Duration(seconds: _restreamOffsetSeconds)
               : null,
           isLooping: _isRadioRestream && _isRadioLooping,
+          playlistUrls: _isRadioRestream && _restreamPlaylistUrls.length > 1
+              ? _restreamPlaylistUrls
+              : null,
+          initialPlaylistIndex: _restreamPlaylistIndex,
         );
       } catch (_) {}
     }
@@ -501,6 +507,17 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
         final isRestream = data['is_restream'] == true;
         final offsetSec = (data['offset_seconds'] as num?)?.toInt() ?? 0;
         final isLooping = data['is_looping'] == true;
+        final rawPlaylist = data['playlist'];
+        final playlistUrls = <String>[];
+        if (rawPlaylist is List) {
+          for (final item in rawPlaylist) {
+            if (item is Map && item['stream_url'] != null) {
+              final u = item['stream_url'].toString().trim();
+              if (u.isNotEmpty) playlistUrls.add(u);
+            }
+          }
+        }
+        final playlistIdx = (data['playlist_index'] as num?)?.toInt() ?? 0;
         final rawReactions = data['reactions'];
         if (mounted) {
           setState(() {
@@ -515,6 +532,8 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
             _isRadioRestream = isRestream;
             _restreamOffsetSeconds = offsetSec;
             _isRadioLooping = isLooping;
+            _restreamPlaylistUrls = playlistUrls;
+            _restreamPlaylistIndex = playlistIdx;
             _broadcastTitle = (title != null && title.isNotEmpty)
                 ? title
                 : 'Citygate Radio';
@@ -1066,6 +1085,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                             ? Duration(seconds: _restreamOffsetSeconds)
                             : null,
                     isLooping: _isRadioRestream && _isRadioLooping,
+                    playlistUrls:
+                        _isRadioRestream && _restreamPlaylistUrls.length > 1
+                            ? _restreamPlaylistUrls
+                            : null,
+                    initialPlaylistIndex: _restreamPlaylistIndex,
                   );
                 } catch (_) {
                   if (mounted) {
