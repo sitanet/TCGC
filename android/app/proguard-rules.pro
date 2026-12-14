@@ -1,42 +1,19 @@
 # ==================== R8 FULL MODE OPTIMIZATIONS ====================
-# Enable aggressive optimizations for better performance and smaller APK
--optimizations !code/simplification/arithmetic,!code/simplification/cast,!field/*,!class/merging/*
--optimizationpasses 5
--allowaccessmodification
--dontpreverify
+# Rely on Flutter, Firebase, Play Services, and Media3/ExoPlayer consumer R8 rules
+# rather than wildcard keep rules, so R8 can shrink and optimize bytecode & memory.
 
-# Flutter
--keep class io.flutter.app.** { *; }
--keep class io.flutter.plugin.** { *; }
--keep class io.flutter.util.** { *; }
--keep class io.flutter.view.** { *; }
--keep class io.flutter.** { *; }
--keep class io.flutter.plugins.** { *; }
+-keep class com.tcgc.tcgc.** { *; }
+-keep class io.flutter.plugins.GeneratedPluginRegistrant { *; }
+-keepclassmembers class * {
+    @io.flutter.plugin.common.MethodCall *;
+}
 
-# Firebase
--keep class com.google.firebase.** { *; }
--keep class com.google.android.gms.** { *; }
--dontwarn com.google.firebase.**
--dontwarn com.google.android.gms.**
-
-# Audio Service
--keep class com.ryanheise.audioservice.** { *; }
-
-# Just Audio & ExoPlayer
--keep class com.google.android.exoplayer2.** { *; }
--dontwarn com.google.android.exoplayer2.**
-
-# Play Core (deferred components)
--dontwarn com.google.android.play.core.splitcompat.SplitCompatApplication
--dontwarn com.google.android.play.core.splitinstall.**
--dontwarn com.google.android.play.core.tasks.**
-
-# Keep native methods
+# Keep native JNI methods
 -keepclasseswithmembernames class * {
     native <methods>;
 }
 
-# Keep serialization classes
+# Keep Java Serialization members where used
 -keepclassmembers class * implements java.io.Serializable {
     static final long serialVersionUID;
     private static final java.io.ObjectStreamField[] serialPersistentFields;
@@ -46,10 +23,14 @@
     java.lang.Object readResolve();
 }
 
-# Remove logging in release builds
+# Suppress harmless missing-class warnings for optional Play Core deferred components
+-dontwarn com.google.android.play.core.splitcompat.SplitCompatApplication
+-dontwarn com.google.android.play.core.splitinstall.**
+-dontwarn com.google.android.play.core.tasks.**
+
+# Strip debug/verbose logging in release builds
 -assumenosideeffects class android.util.Log {
     public static *** d(...);
     public static *** v(...);
     public static *** i(...);
 }
-

@@ -44,7 +44,7 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
   late final List<_SnowParticle> _particles;
   final Random _rng = Random();
   Timer? _pollTimer;
-  bool _enabled = true;
+  bool _enabled = false;
 
   @override
   void initState() {
@@ -95,10 +95,12 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
             p.x = _rng.nextDouble();
           }
         }
-      })
-      ..repeat();
+      });
 
-    _fetchStatus();
+    // Defer network check slightly so cold start paints its first frame without contention
+    Future.delayed(const Duration(milliseconds: 900), () {
+      if (mounted) _fetchStatus();
+    });
     _pollTimer = Timer.periodic(
       const Duration(seconds: 60),
       (_) => _fetchStatus(),
@@ -147,11 +149,13 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
   @override
   Widget build(BuildContext context) {
     if (!_enabled) return const SizedBox.shrink();
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (_, __) => CustomPaint(
-        painter: _ChristmasSnowPainter(_particles),
-        size: Size.infinite,
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (_, __) => CustomPaint(
+          painter: _ChristmasSnowPainter(_particles),
+          size: Size.infinite,
+        ),
       ),
     );
   }
@@ -159,6 +163,13 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
 
 class _ChristmasSnowPainter extends CustomPainter {
   final List<_SnowParticle> particles;
+  static final Paint _hatPaint = Paint()
+    ..color = const Color(0xFFD92626)
+    ..style = PaintingStyle.fill;
+  static final Paint _whitePaint = Paint()
+    ..color = Colors.white
+    ..style = PaintingStyle.fill;
+  static final Paint _snowPaint = Paint()..style = PaintingStyle.fill;
 
   _ChristmasSnowPainter(this.particles);
 
@@ -172,18 +183,18 @@ class _ChristmasSnowPainter extends CustomPainter {
       ..quadraticBezierTo(-size * 0.1, -size * 0.58, size * 0.35, -size * 0.42)
       ..quadraticBezierTo(size * 0.22, 0, size * 0.52, size * 0.25)
       ..close();
-    canvas.drawPath(hatPath, Paint()..color = const Color(0xFFD92626));
+    canvas.drawPath(hatPath, _hatPaint);
 
     final brimRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(-size * 0.58, size * 0.18, size * 1.16, size * 0.26),
       Radius.circular(size * 0.13),
     );
-    canvas.drawRRect(brimRect, Paint()..color = Colors.white);
+    canvas.drawRRect(brimRect, _whitePaint);
 
     canvas.drawCircle(
       Offset(size * 0.36, -size * 0.42),
       size * 0.15,
-      Paint()..color = Colors.white,
+      _whitePaint,
     );
 
     canvas.restore();
@@ -191,7 +202,6 @@ class _ChristmasSnowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final snowPaint = Paint()..style = PaintingStyle.fill;
     for (final p in particles) {
       final swayX = sin(p.swayPhase + p.y * 12) * (p.isCap ? 14.0 : 8.0);
       final pos = Offset(
@@ -201,8 +211,8 @@ class _ChristmasSnowPainter extends CustomPainter {
       if (p.isCap) {
         _drawSantaCap(canvas, pos, p.size, p.rotation);
       } else {
-        snowPaint.color = Colors.white.withValues(alpha: p.alpha);
-        canvas.drawCircle(pos, p.size, snowPaint);
+        _snowPaint.color = Colors.white.withValues(alpha: p.alpha);
+        canvas.drawCircle(pos, p.size, _snowPaint);
       }
     }
   }

@@ -127,11 +127,11 @@ void main() async {
       // Initialize image cache with conservative memory limits first
       ImageCacheService.initialize();
 
-      // Fast restore cached session before running app so first frame renders the actual target page
+      // Fast restore cached session with a tight timeout so UI paints immediately
       final initialAuthProvider = AuthProvider();
       try {
         await initialAuthProvider.initialize().timeout(
-          const Duration(seconds: 2),
+          const Duration(milliseconds: 900),
           onTimeout: () {
             debugPrint('Fast auth initialization timed out');
           },
@@ -140,18 +140,7 @@ void main() async {
         debugPrint('Fast auth initialization error: $e');
       }
 
-      // Initialize Firebase and background messaging handler early for reliable background/killed push delivery
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-        try {
-          await Firebase.initializeApp();
-          FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-          debugPrint('Firebase & background messaging handler registered early');
-        } catch (e) {
-          debugPrint('Firebase early init error: $e');
-        }
-      }
-
-      // Start the app with the pre-restored session
+      // Mount UI first so cold start never waits synchronously on Play Services / AudioService
       runApp(
         ProviderScope(
           overrides: [
@@ -161,19 +150,33 @@ void main() async {
         ),
       );
 
-      // Initialize AudioService in background with delay to let UI render first
-      Future.delayed(const Duration(milliseconds: 500), () async {
-        try {
-          await initAudioService().timeout(
-            const Duration(seconds: 15),
-            onTimeout: () {
-              debugPrint('Audio service initialization timed out');
-              throw TimeoutException('Audio service init timeout');
-            },
-          );
-        } catch (e) {
-          debugPrint('Audio service initialization error: $e');
+      // Initialize Firebase + AudioService after first frame so startup cannot trigger ANRs
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+          Future(() async {
+            try {
+              await Firebase.initializeApp();
+              FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+              debugPrint('Firebase & background messaging handler registered');
+            } catch (e) {
+              debugPrint('Firebase init error: $e');
+            }
+          });
         }
+
+        Future.delayed(const Duration(milliseconds: 1200), () async {
+          try {
+            await initAudioService().timeout(
+              const Duration(seconds: 15),
+              onTimeout: () {
+                debugPrint('Audio service initialization timed out');
+                throw TimeoutException('Audio service init timeout');
+              },
+            );
+          } catch (e) {
+            debugPrint('Audio service initialization error: $e');
+          }
+        });
       });
     },
     (error, stackTrace) {
@@ -348,10 +351,10 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   Future<void> _initializeApp() async {
     try {
-      await _clearStaleCachesOnAppUpdate().timeout(
-        const Duration(seconds: 2),
-        onTimeout: () {},
-      );
+      // Clear stale caches asynchronously after first frame instead of blocking startup UI
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _clearStaleCachesOnAppUpdate();
+      });
       final authProvider = ref.read(authChangeNotifierProvider);
 
       // Restore session from local storage cache (< 5ms, non-network)
