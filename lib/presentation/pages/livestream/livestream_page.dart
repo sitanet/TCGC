@@ -199,10 +199,19 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     );
     _radioHeartbeatTimer = Timer.periodic(
       const Duration(seconds: 45),
-      (_) => _sendRadioHeartbeat(),
+      (_) {
+        final audioProvider = ref.read(audioPlayerChangeNotifierProvider);
+        if (audioProvider.isLiveStream && audioProvider.isPlaying) {
+          _sendRadioHeartbeat();
+        }
+      },
     );
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _sendRadioHeartbeat());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final audioProvider = ref.read(audioPlayerChangeNotifierProvider);
+      if (audioProvider.isLiveStream && audioProvider.isPlaying) {
+        _sendRadioHeartbeat();
+      }
+    });
   }
 
   Future<void> _loadDataSaverPref() async {
@@ -1053,6 +1062,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 HapticFeedback.mediumImpact();
                 if (isLoadingThis || isPlayingThis) {
                   await audioProvider.stopLiveStream();
+                  _sendRadioHeartbeat(leaving: true);
                   return;
                 }
                 if (!_isLive || _streamUrl == null) {
@@ -1091,6 +1101,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                             : null,
                     initialPlaylistIndex: _restreamPlaylistIndex,
                   );
+                  _sendRadioHeartbeat();
                 } catch (_) {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
