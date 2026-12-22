@@ -1170,7 +1170,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               children: [
                 GestureDetector(
                   onTap: () {
-                    final next = audioProvider.radioVolume > 0 ? 0.0 : 1.5;
+                    final next = audioProvider.radioVolume > 0 ? 0.0 : 1.0;
                     audioProvider.setRadioVolume(next);
                   },
                   child: Icon(
@@ -1203,23 +1203,26 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     ),
                   ),
                 ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: audioProvider.radioVolume > 1.05
-                        ? AppColors.primaryGold.withValues(alpha: 0.22)
-                        : Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '${(audioProvider.radioVolume * 100).round()}%',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
+                GestureDetector(
+                  onTap: () => audioProvider.setRadioVolume(1.0),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
                       color: audioProvider.radioVolume > 1.05
-                          ? const Color(0xFFFFE082)
-                          : Colors.white70,
+                          ? AppColors.primaryGold.withValues(alpha: 0.22)
+                          : Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${(audioProvider.radioVolume * 100).round()}%',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: audioProvider.radioVolume > 1.05
+                            ? const Color(0xFFFFE082)
+                            : Colors.white70,
+                      ),
                     ),
                   ),
                 ),
