@@ -527,6 +527,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     // Update UI immediately - no loading state for pre-buffered content
     _errorMessage = null;
+    _isLiveStream = false;
     _currentSermon = sermon;
     _position = Duration.zero;
     
@@ -626,6 +627,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         } catch (e) {
           debugPrint('Error stopping fallback player: $e');
         }
+        await _fallbackPlayer!.setVolume(1.0);
         
         if (downloadedPath != null) {
           debugPrint('Playing from local file (fallback)');
@@ -699,6 +701,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           await playSermonFromPosition(_currentSermon!, _position);
           return;
         }
+        await _fallbackPlayer!.setVolume(_isLiveStream ? _radioVolume : 1.0);
         await _fallbackPlayer!.play();
       }
     } catch (e) {
@@ -797,6 +800,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _broadcastListeningStatus(sermon, position: startPosition);
     }
     _errorMessage = null;
+    _isLiveStream = false;
     _currentSermon = sermon;
     _position = startPosition;
     if (sermon.duration > Duration.zero) {
@@ -873,8 +877,9 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         try {
           await _fallbackPlayer!.stop();
         } catch (e) {
-          debugPrint('Error stopping fallback player: $e');
+          debugPrint('Error stopping fallback player (from pos): $e');
         }
+        await _fallbackPlayer!.setVolume(1.0);
         
         if (downloadedPath != null) {
           await _fallbackPlayer!.setAudioSource(AudioSource.uri(Uri.parse('file://$downloadedPath')), initialPosition: startPosition);
@@ -1006,10 +1011,12 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> setRadioVolume(double level) async {
     _radioVolume = level.clamp(0.0, 1.0);
-    if (_useAudioService && _audioHandler != null) {
-      await _audioHandler!.setVolumeAndBoost(_radioVolume);
-    } else if (_fallbackPlayer != null) {
-      await _fallbackPlayer!.setVolume(_radioVolume);
+    if (_isLiveStream) {
+      if (_useAudioService && _audioHandler != null) {
+        await _audioHandler!.setVolumeAndBoost(_radioVolume);
+      } else if (_fallbackPlayer != null) {
+        await _fallbackPlayer!.setVolume(_radioVolume);
+      }
     }
     notifyListeners();
   }
@@ -1117,6 +1124,7 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
             } catch (_) {}
           }
         }
+        await _fallbackPlayer!.setVolume(_radioVolume);
         await _fallbackPlayer!.play();
       }
 
@@ -1137,6 +1145,8 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_isLiveStream) {
       if (_useAudioService && _audioHandler != null) {
         await _audioHandler!.setVolumeAndBoost(1.0);
+      } else if (_fallbackPlayer != null) {
+        await _fallbackPlayer!.setVolume(1.0);
       }
       await stop();
       _isLiveStream = false;

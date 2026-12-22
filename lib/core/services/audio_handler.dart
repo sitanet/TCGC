@@ -188,9 +188,7 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setAudioSource(String url, MediaItem item) async {
     _isLiveMode = false;
     _liveReconnectTimer?.cancel();
-    if (_enhancerEnabled) {
-      await setVolumeAndBoost(1.0);
-    }
+    await setVolumeAndBoost(1.0);
     debugPrint('Setting audio source: $url');
     _currentUrl = url;
     _currentMediaItem = item;
@@ -209,9 +207,7 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setAudioSourceWithPosition(String url, MediaItem item, Duration position) async {
     _isLiveMode = false;
     _liveReconnectTimer?.cancel();
-    if (_enhancerEnabled) {
-      await setVolumeAndBoost(1.0);
-    }
+    await setVolumeAndBoost(1.0);
     debugPrint('Setting audio source with position: $url at $position');
     _currentUrl = url;
     _currentMediaItem = item;
@@ -231,11 +227,17 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> setSeamlessAudioSource(SeamlessAudioSource source, MediaItem item) async {
+    _isLiveMode = false;
+    _liveReconnectTimer?.cancel();
+    await setVolumeAndBoost(1.0);
     mediaItem.add(item);
     await _player.setAudioSource(source);
   }
 
   Future<void> setSeamlessAudioSourceWithPosition(SeamlessAudioSource source, MediaItem item, Duration position) async {
+    _isLiveMode = false;
+    _liveReconnectTimer?.cancel();
+    await setVolumeAndBoost(1.0);
     mediaItem.add(item);
     await _player.setAudioSource(source, initialPosition: position);
   }
