@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../widgets/custom_app_bar.dart';
+import '../../widgets/picnic_hidden_treasure.dart';
 
 class VideoItem {
   final String title;
@@ -68,18 +69,23 @@ class _VideoPageState extends State<VideoPage>
         title: '',
         showBackButton: true,
       ),
-      body: Column(
+      body: Stack(
         children: [
-          _buildTabBar(isDark),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildAudioTab(isDark),
-                _buildVideoTab(isDark),
-              ],
-            ),
+          Column(
+            children: [
+              _buildTabBar(isDark),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildAudioTab(isDark),
+                    _buildVideoTab(isDark),
+                  ],
+                ),
+              ),
+            ],
           ),
+          const PicnicHiddenTreasureSpot(pageKey: 'video'),
         ],
       ),
     );

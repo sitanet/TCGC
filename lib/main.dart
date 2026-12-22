@@ -59,6 +59,8 @@ import 'core/services/token_service.dart';
 import 'core/utils/error_handler.dart';
 import 'core/utils/image_cache_manager.dart';
 import 'data/services/audio_cache_service.dart';
+import 'data/services/picnic_service.dart';
+import 'presentation/widgets/picnic_hidden_treasure.dart';
 import 'data/services/local_database_service.dart';
 import 'data/services/feature_toggle_service.dart';
 import 'data/services/teens_cache_service.dart';
@@ -659,8 +661,33 @@ class _MainScreenState extends ConsumerState<MainScreen>
               child: const LiveStreamPage(),
             ),
           ),
+        PicnicHiddenTreasureSpot(
+          pageKey: _picnicPageKeyForIndex(safeIndex, showWallet),
+        ),
       ],
     );
+  }
+
+  String _picnicPageKeyForIndex(int index, bool showWallet) {
+    if (!showWallet) {
+      return switch (index) {
+        0 => 'home',
+        1 => 'audio',
+        2 => 'radio',
+        3 => 'teens',
+        4 => 'community',
+        _ => 'home',
+      };
+    }
+    return switch (index) {
+      0 => 'home',
+      1 => 'audio',
+      2 => 'radio',
+      3 => 'wallet',
+      4 => 'teens',
+      5 => 'community',
+      _ => 'home',
+    };
   }
 
   // Pages are built lazily to prevent ANR from heavy pages like LiveStreamPage
@@ -721,6 +748,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted) _initializeWallet();
       if (mounted) _fetchAppConfig();
+      if (mounted) PicnicService().fetchStatus(silent: true);
     });
     // App update check is now handled at root app initialization stage
     Future.delayed(const Duration(seconds: 3), () {

@@ -34,6 +34,9 @@ import '../../../data/services/restream_service.dart';
 import '../audio/audio_player_page.dart';
 import '../support/complaint_page.dart';
 import '../support/testimony_page.dart';
+import '../../../data/services/picnic_service.dart';
+import '../../widgets/picnic_welcome_modal.dart';
+import '../picnic/picnic_arena_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -46,6 +49,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   final DataService _dataService = DataService();
   final InterestsService _interestsService = InterestsService();
   static bool _hasShownHomeModalThisSession = false;
+  static bool _hasShownPicnicModalThisSession = false;
 
   String _formatDateClean(DateTime date) {
     const months = [
@@ -146,6 +150,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       _loadData();
       await _checkChurchAnnouncement();
       await _checkHomeFlyerModal();
+      await _checkPicnicStatusAndModal();
     });
   }
 
@@ -205,6 +210,20 @@ class _HomePageState extends ConsumerState<HomePage> {
       await HomeFlyerModal.show(context, slides);
     } catch (e) {
       debugPrint('Error checking home flyer modal: $e');
+    }
+  }
+
+  Future<void> _checkPicnicStatusAndModal() async {
+    try {
+      final picnic = PicnicService();
+      await picnic.fetchStatus(silent: true);
+      if (!mounted || !picnic.isEnabled) return;
+      if (picnic.modalEnabled && !_hasShownPicnicModalThisSession) {
+        _hasShownPicnicModalThisSession = true;
+        await PicnicWelcomeModal.show(context);
+      }
+    } catch (e) {
+      debugPrint('Error checking picnic modal: $e');
     }
   }
 
@@ -692,6 +711,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   _buildLiveRestreamBanner(context, isDark),
                 ],
                 SizedBox(height: spacing),
+                _buildPicnicBannerCard(context, isDark),
                 _buildWordQuizCard(context, isDark),
                 SizedBox(height: spacing * 1.5),
                 _buildBeginnerCategories(context, isDark),
@@ -1717,6 +1737,154 @@ class _HomePageState extends ConsumerState<HomePage> {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const WordQuizPage()),
+    );
+  }
+
+  Widget _buildPicnicBannerCard(BuildContext context, bool isDark) {
+    final horizontalPadding = Responsive.horizontalPadding(context);
+    final picnic = PicnicService();
+
+    return ListenableBuilder(
+      listenable: picnic,
+      builder: (context, _) {
+        if (!picnic.isEnabled) return const SizedBox.shrink();
+        final leader = picnic.leadingTeam;
+        final unfound = picnic.unfoundTreasureCount;
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            0,
+            horizontalPadding,
+            14,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PicnicArenaPage()),
+                );
+              },
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF143D29),
+                      Color(0xFF1F6E4A),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: AppColors.primaryGold.withValues(alpha: 0.72),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF1F6E4A).withValues(alpha: 0.25),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryGold.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.primaryGold.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: const Center(
+                        child: Text('🧺', style: TextStyle(fontSize: 25)),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryGold,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  'PICNIC LIVE',
+                                  style: TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              if (unfound > 0) ...[
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    '💎 $unfound Treasures Left',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFE082),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            picnic.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          Text(
+                            leader != null
+                                ? 'Leading: ${leader['emoji'] ?? ''} ${leader['name']} (${leader['total_points'] ?? 0} pts)'
+                                : 'Play Trivia, Find Treasures & Score!',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Color(0xFFFFE082),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

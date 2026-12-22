@@ -17,6 +17,7 @@ import '../../../data/services/download_service.dart';
 import '../../../data/services/playlist_service.dart';
 import '../auth/auth_flow_page.dart';
 import '../../widgets/auth_required_sheet.dart';
+import '../../widgets/picnic_hidden_treasure.dart';
 
 class ProfilePage extends ConsumerStatefulWidget {
   const ProfilePage({super.key});
@@ -173,8 +174,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : const Color(0xFFF8F9FA),
-      body: SingleChildScrollView(
-        child: Center(
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
@@ -363,7 +366,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ),
         ),
       ),
-    );
+      const PicnicHiddenTreasureSpot(pageKey: 'profile'),
+    ],
+  ),
+);
   }
 
   // ── 1. Profile Header ─────────────────────────────────────────────

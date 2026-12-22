@@ -119,6 +119,12 @@ class ApiConstants {
   static const String checkAppUpdate = '/app/check-update/';
   static const String appConfig = '/app/config/';
 
+  // Church Picnic Arena
+  static const String picnicStatus = '/picnic/status/';
+  static const String picnicJoinTeam = '/picnic/join-team/';
+  static const String picnicAnswer = '/picnic/answer/';
+  static const String picnicClaimTreasure = '/picnic/claim-treasure/';
+
   // Audio Restream (Live Rebroadcast)
   static const String audioRestreamActive = '/audio-restream/active/';
   static String audioRestreamHeartbeat(int id) =>
