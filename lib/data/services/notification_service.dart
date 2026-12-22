@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 import '../../core/constants/api_constants.dart';
 import '../../domain/entities/app_notification.dart';
 import 'api_service.dart';
@@ -879,5 +881,66 @@ class NotificationService {
 
   Future<void> cancelAllNotifications() async {
     await _localNotifications.cancelAll();
+  }
+
+  static bool _tzInitialized = false;
+
+  Future<bool> scheduleBroadcastReminder({
+    required int notificationId,
+    required String title,
+    required String body,
+    required DateTime fireAtUtc,
+  }) async {
+    try {
+      if (!_tzInitialized) {
+        tz_data.initializeTimeZones();
+        _tzInitialized = true;
+      }
+      if (!fireAtUtc.isAfter(DateTime.now().toUtc())) {
+        return false;
+      }
+      final tzDate = tz.TZDateTime.fromMillisecondsSinceEpoch(
+        tz.UTC,
+        fireAtUtc.millisecondsSinceEpoch,
+      );
+      await _localNotifications.zonedSchedule(
+        notificationId,
+        title,
+        body,
+        tzDate,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'tcgc_heads_up_channel',
+            'Heads-Up Notifications',
+            channelDescription:
+                'Popup banner notifications for chats, live alerts, and updates.',
+            importance: Importance.max,
+            priority: Priority.max,
+            visibility: NotificationVisibility.public,
+            icon: '@drawable/ic_notification',
+            color: Color(0xFFD4AF37),
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: jsonEncode({'type': 'livestream', 'route': 'radio'}),
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Error scheduling broadcast reminder: $e');
+      return false;
+    }
+  }
+
+  Future<void> cancelNotificationById(int notificationId) async {
+    try {
+      await _localNotifications.cancel(notificationId);
+    } catch (_) {}
   }
 }

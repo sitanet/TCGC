@@ -11,6 +11,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/providers/audio_player_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../data/services/notification_service.dart';
 import '../../../main.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../auth/auth_flow_page.dart';
@@ -120,6 +121,11 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
   int _restreamPlaylistIndex = 0;
   int _listenerCount = 0;
   Timer? _statusPollTimer;
+  Map<String, dynamic>? _nextBroadcast;
+  int _countdownRemainingSec = 0;
+  Timer? _countdownTimer;
+  bool _reminderSet = false;
+  bool _countdownTriggeredRefresh = false;
   final Map<String, int> _reactionCounts = {
     'amen': 0,
     'blessed': 0,
@@ -527,6 +533,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
           }
         }
         final playlistIdx = (data['playlist_index'] as num?)?.toInt() ?? 0;
+        final rawNextBroadcast = data['next_broadcast'];
+        final nextBroadcastMap = rawNextBroadcast is Map
+            ? Map<String, dynamic>.from(rawNextBroadcast)
+            : null;
         final rawReactions = data['reactions'];
         if (mounted) {
           setState(() {
@@ -547,11 +557,13 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                 ? title
                 : 'Citygate Radio';
             _listenerCount = listeners;
+            _nextBroadcast = nextBroadcastMap;
             if (rawReactions is Map) {
               _applyServerReactions(rawReactions);
             }
             _isCheckingStatus = false;
           });
+          _syncCountdownTimer();
           return;
         }
       }
@@ -578,6 +590,288 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
       return '${(count / 1000).toStringAsFixed(1)}K';
     }
     return '$count';
+  }
+
+  String _reminderPrefKey(Map<String, dynamic> bcast) {
+    final id = (bcast['id'] ?? 'svc').toString();
+    final epoch = (bcast['starts_at_epoch'] ?? 0).toString();
+    return 'radio_reminder_${id}_$epoch';
+  }
+
+  int _reminderNotificationId(Map<String, dynamic> bcast) {
+    final key = _reminderPrefKey(bcast);
+    return (key.hashCode & 0x7FFFFFFF) % 900000 + 50000;
+  }
+
+  void _syncCountdownTimer() {
+    _countdownTimer?.cancel();
+    final bcast = _nextBroadcast;
+    if (_isLive || bcast == null) {
+      if (mounted && _countdownRemainingSec != 0) {
+        setState(() => _countdownRemainingSec = 0);
+      }
+      return;
+    }
+
+    _countdownTriggeredRefresh = false;
+    _loadReminderState(bcast);
+
+    void updateTick() {
+      final epoch = (bcast['starts_at_epoch'] as num?)?.toInt() ?? 0;
+      final remaining = epoch > 0
+          ? max(0, epoch - (DateTime.now().millisecondsSinceEpoch ~/ 1000))
+          : max(0, (bcast['seconds_remaining'] as num?)?.toInt() ?? 0);
+      if (mounted) {
+        setState(() => _countdownRemainingSec = remaining);
+      }
+      if (remaining == 0 && !_countdownTriggeredRefresh) {
+        _countdownTriggeredRefresh = true;
+        _fetchLiveStatus(silent: true);
+      }
+    }
+
+    updateTick();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _isLive || _nextBroadcast == null) {
+        _countdownTimer?.cancel();
+        return;
+      }
+      updateTick();
+    });
+  }
+
+  Future<void> _loadReminderState(Map<String, dynamic> bcast) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_reminderPrefKey(bcast)) ?? false;
+      if (mounted) setState(() => _reminderSet = saved);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleBroadcastReminder() async {
+    final bcast = _nextBroadcast;
+    if (bcast == null) return;
+    HapticFeedback.lightImpact();
+
+    final prefs = await SharedPreferences.getInstance();
+    final prefKey = _reminderPrefKey(bcast);
+    final notifId = _reminderNotificationId(bcast);
+    final serviceTitle = (bcast['title']?.toString() ?? 'Citygate Radio').trim();
+
+    if (_reminderSet) {
+      await NotificationService().cancelNotificationById(notifId);
+      await prefs.setBool(prefKey, false);
+      if (mounted) {
+        setState(() => _reminderSet = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Broadcast reminder removed.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
+    final epoch = (bcast['starts_at_epoch'] as num?)?.toInt() ?? 0;
+    if (epoch <= 0) return;
+    final startUtc = DateTime.fromMillisecondsSinceEpoch(epoch * 1000, isUtc: true);
+    final nowUtc = DateTime.now().toUtc();
+    DateTime fireUtc = startUtc.subtract(const Duration(minutes: 15));
+    String whenText = '15 minutes before $serviceTitle starts';
+    if (!fireUtc.isAfter(nowUtc)) {
+      fireUtc = startUtc.isAfter(nowUtc.add(const Duration(seconds: 10)))
+          ? startUtc
+          : nowUtc.add(const Duration(seconds: 10));
+      whenText = 'when $serviceTitle begins';
+    }
+
+    final ok = await NotificationService().scheduleBroadcastReminder(
+      notificationId: notifId,
+      title: 'Citygate Radio Starting Soon',
+      body: '$serviceTitle starts shortly — tap to tune in live!',
+      fireAtUtc: fireUtc,
+    );
+    await prefs.setBool(prefKey, ok);
+    if (mounted) {
+      setState(() => _reminderSet = ok);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Reminder set! We will notify you $whenText.'
+                : 'Could not schedule reminder for a past time.',
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  Widget _buildUpcomingCountdownCard() {
+    final bcast = _nextBroadcast;
+    if (bcast == null) return const SizedBox.shrink();
+    final title = (bcast['title']?.toString() ?? 'Upcoming Service').trim();
+    final whenDisplay = (bcast['starts_at_display']?.toString() ?? '').trim();
+
+    final total = max(0, _countdownRemainingSec);
+    final days = total ~/ 86400;
+    final hrs = (total % 86400) ~/ 3600;
+    final mins = (total % 3600) ~/ 60;
+    final secs = total % 60;
+    String two(int n) => n.toString().padLeft(2, '0');
+
+    return Container(
+      width: 300,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.34),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.primaryGold.withValues(alpha: 0.38),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.schedule_rounded,
+                  size: 13, color: Color(0xFFFFE082)),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  whenDisplay.isNotEmpty
+                      ? 'NEXT • $whenDisplay'
+                      : 'UPCOMING SERVICE',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFFFE082),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                onTap: _toggleBroadcastReminder,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _reminderSet
+                        ? AppColors.primaryGold
+                        : Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _reminderSet
+                            ? Icons.notifications_active_rounded
+                            : Icons.notifications_none_rounded,
+                        size: 12,
+                        color: _reminderSet ? Colors.black : Colors.white,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        _reminderSet ? 'Reminded' : 'Remind Me',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: _reminderSet ? Colors.black : Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 7),
+          total == 0
+              ? Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryGold.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'Broadcast Starting Soon...',
+                    style: TextStyle(
+                      color: Color(0xFFFFE082),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _countdownDigitBox(two(days), 'DAYS'),
+                    const SizedBox(width: 6),
+                    _countdownDigitBox(two(hrs), 'HRS'),
+                    const SizedBox(width: 6),
+                    _countdownDigitBox(two(mins), 'MIN'),
+                    const SizedBox(width: 6),
+                    _countdownDigitBox(two(secs), 'SEC'),
+                  ],
+                ),
+        ],
+      ),
+    );
+  }
+
+  Widget _countdownDigitBox(String value, String label) {
+    return Container(
+      width: 50,
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: Color(0xFFFFE082),
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+              height: 1.05,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.65),
+              fontSize: 7.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _sendReaction(String key, String emoji) async {
@@ -650,6 +944,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable();
     _statusPollTimer?.cancel();
+    _countdownTimer?.cancel();
     _radioHeartbeatTimer?.cancel();
     _waveStyleTimer?.cancel();
     _pulseController.dispose();
@@ -1044,6 +1339,10 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
               fontSize: 12,
             ),
           ),
+          if (!_isLive && _nextBroadcast != null) ...[
+            const SizedBox(height: 10),
+            _buildUpcomingCountdownCard(),
+          ],
                 ],
               ),
             ),
