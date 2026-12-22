@@ -43,10 +43,12 @@ class PicnicService extends ChangeNotifier {
   int get myTriviaPoints => (_data['my_trivia_points'] as num?)?.toInt() ?? 0;
   int get myTreasurePoints =>
       (_data['my_treasure_points'] as num?)?.toInt() ?? 0;
+  int get myDrillPoints => (_data['my_drill_points'] as num?)?.toInt() ?? 0;
 
   List<Map<String, dynamic>> get teams => _mapList(_data['teams']);
   List<Map<String, dynamic>> get treasures => _mapList(_data['treasures']);
   List<Map<String, dynamic>> get questions => _mapList(_data['questions']);
+  List<Map<String, dynamic>> get drills => _mapList(_data['drills']);
   List<Map<String, dynamic>> get topPlayers => _mapList(_data['top_players']);
   List<Map<String, dynamic>> get recentBonuses =>
       _mapList(_data['recent_bonuses']);
@@ -210,6 +212,37 @@ class PicnicService extends ChangeNotifier {
         return (true, claim, null);
       }
       return (false, null, res.errorMessage ?? 'Could not claim treasure.');
+    } catch (e) {
+      return (false, null, 'Network error: $e');
+    }
+  }
+
+  Future<(bool ok, Map<String, dynamic>? drillResult, String? error)>
+      submitSwordDrill(
+    String drillId,
+    List<String> arrangedWords,
+    int elapsedMs,
+  ) async {
+    try {
+      final cid = await _ensureClientId();
+      final res = await _api.post(ApiConstants.picnicSwordDrill, {
+        'drill_id': drillId,
+        'arranged_words': arrangedWords,
+        'elapsed_ms': elapsedMs,
+        'client_id': cid,
+        if (myTeamId.isNotEmpty) 'team_id': myTeamId,
+        if (_displayName.isNotEmpty) 'display_name': _displayName,
+      });
+      if (res.isSuccess) {
+        final map = Map<String, dynamic>.from(res.data);
+        final drill = map['drill_result'] is Map
+            ? Map<String, dynamic>.from(map['drill_result'] as Map)
+            : null;
+        _data = map;
+        notifyListeners();
+        return (true, drill, null);
+      }
+      return (false, null, res.errorMessage ?? 'Could not submit Sword Drill.');
     } catch (e) {
       return (false, null, 'Network error: $e');
     }

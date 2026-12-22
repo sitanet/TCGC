@@ -19,25 +19,74 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   late final TabController _tabController;
   Timer? _pollTimer;
   int _questionIdx = 0;
+  int _drillIdx = 0;
+  List<int> _selectedWordIndices = [];
+  final Stopwatch _drillWatch = Stopwatch();
+  Timer? _drillUiTimer;
   bool _isSubmitting = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 4,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 2),
+      initialIndex: widget.initialTab.clamp(0, 3),
     );
-    _picnic.fetchStatus();
+    _tabController.addListener(_onTabChanged);
+    _picnic.fetchStatus().then((_) {
+      if (mounted) _syncDrillTimer();
+    });
     _pollTimer = Timer.periodic(const Duration(seconds: 12), (_) {
       if (mounted) _picnic.fetchStatus(silent: true);
     });
   }
 
+  void _onTabChanged() {
+    _syncDrillTimer();
+  }
+
+  void _syncDrillTimer() {
+    final drills = _picnic.drills;
+    final onDrillTab = _tabController.index == 1;
+    if (!onDrillTab || drills.isEmpty) {
+      _drillWatch.stop();
+      _drillUiTimer?.cancel();
+      return;
+    }
+    final safeIdx = _drillIdx.clamp(0, drills.length - 1);
+    final solved = drills[safeIdx]['already_solved'] == true;
+    if (solved) {
+      _drillWatch.stop();
+      _drillUiTimer?.cancel();
+    } else {
+      if (!_drillWatch.isRunning) {
+        _drillWatch.start();
+      }
+      _drillUiTimer?.cancel();
+      _drillUiTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (mounted && _tabController.index == 1 && _drillWatch.isRunning) {
+          setState(() {});
+        }
+      });
+    }
+  }
+
+  void _selectDrill(int idx) {
+    setState(() {
+      _drillIdx = idx;
+      _selectedWordIndices = [];
+      _drillWatch.reset();
+    });
+    _syncDrillTimer();
+  }
+
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _drillUiTimer?.cancel();
+    _drillWatch.stop();
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
@@ -372,12 +421,13 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                       isDark ? Colors.white70 : Colors.black87,
                   labelStyle: const TextStyle(
                     fontWeight: FontWeight.w800,
-                    fontSize: 12.5,
+                    fontSize: 11.5,
                   ),
                   tabs: const [
-                    Tab(text: '🔍 Treasure Hunt'),
-                    Tab(text: '❓ Bible Trivia'),
-                    Tab(text: '🏆 Leaderboard'),
+                    Tab(text: '🔍 Hunt'),
+                    Tab(text: '⚡ Drill'),
+                    Tab(text: '❓ Trivia'),
+                    Tab(text: '🏆 Scores'),
                   ],
                 ),
               ),
@@ -388,6 +438,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                   controller: _tabController,
                   children: [
                     _buildTreasureHuntTab(isDark),
+                    _buildSwordDrillTab(isDark),
                     _buildTriviaTab(isDark),
                     _buildLeaderboardTab(isDark),
                   ],
@@ -819,7 +870,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                       ),
                       onPressed: safeIdx < questions.length - 1
                           ? () => setState(() => _questionIdx++)
-                          : () => _tabController.animateTo(2),
+                          : () => _tabController.animateTo(3),
                       icon: Icon(
                         safeIdx < questions.length - 1
                             ? Icons.chevron_right
@@ -829,6 +880,443 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                         safeIdx < questions.length - 1
                             ? 'Next'
                             : 'View Standings',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _submitSwordDrill(Map<String, dynamic> d) async {
+    if (_isSubmitting || d['already_solved'] == true) return;
+    final shuffled = (d['shuffled_words'] as List? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    if (_selectedWordIndices.length != shuffled.length) return;
+
+    if (_picnic.myTeamId.isEmpty) {
+      await _showTeamPickerSheet();
+      if (_picnic.myTeamId.isEmpty || !mounted) return;
+    }
+
+    final arranged = _selectedWordIndices.map((i) => shuffled[i]).toList();
+    final elapsedMs = _drillWatch.elapsedMilliseconds;
+    setState(() => _isSubmitting = true);
+    HapticFeedback.selectionClick();
+    final (ok, res, err) = await _picnic.submitSwordDrill(
+      d['id']?.toString() ?? '',
+      arranged,
+      elapsedMs,
+    );
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (!ok || res == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err ?? 'Error submitting Sword Drill')),
+      );
+      return;
+    }
+
+    if (res['is_correct'] == true) {
+      _drillWatch.stop();
+      _drillUiTimer?.cancel();
+      final pts = (res['points_earned'] as num?)?.toInt() ?? 0;
+      final bonus = (res['speed_bonus'] as num?)?.toInt() ?? 0;
+      final secText = (elapsedMs / 1000.0).toStringAsFixed(1);
+      HapticFeedback.heavyImpact();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            bonus > 0
+                ? '⚡ Solved in ${secText}s! +$pts pts (includes +$bonus speed bonus)!'
+                : '🎉 Verse solved! +$pts pts for ${_picnic.myTeam?['name'] ?? 'your team'}!',
+          ),
+          backgroundColor: const Color(0xFF1F6E4A),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } else {
+      HapticFeedback.vibrate();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Not quite right yet — tap any word to rearrange!'),
+          backgroundColor: Colors.redAccent,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Widget _buildSwordDrillTab(bool isDark) {
+    final drills = _picnic.drills;
+    if (drills.isEmpty) {
+      return const Center(
+        child: Text(
+          'No Sword Drill verses active right now.',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+
+    final safeIdx = _drillIdx.clamp(0, drills.length - 1);
+    final d = drills[safeIdx];
+    final shuffled = (d['shuffled_words'] as List? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    final solved = d['already_solved'] == true;
+    final reference = d['reference']?.toString() ?? 'Bible Verse';
+    final hint = d['hint']?.toString() ?? '';
+    final verseText = d['verse_text']?.toString() ?? '';
+    final basePts = (d['base_points'] as num?)?.toInt() ?? 25;
+    final maxBonus = (d['speed_bonus_max'] as num?)?.toInt() ?? 25;
+    final elapsedSec = (_drillWatch.elapsedMilliseconds / 1000.0).toStringAsFixed(1);
+
+    return RefreshIndicator(
+      onRefresh: () => _picnic.fetchStatus(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+        children: [
+          // Drill selector pills
+          SizedBox(
+            height: 36,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: drills.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (_, idx) {
+                final item = drills[idx];
+                final isCurr = idx == safeIdx;
+                final done = item['already_solved'] == true;
+                return GestureDetector(
+                  onTap: () => _selectDrill(idx),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isCurr
+                          ? const Color(0xFF1F6E4A)
+                          : (done
+                              ? const Color(0xFF22C55E).withValues(alpha: 0.25)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : Colors.black.withValues(alpha: 0.06))),
+                      borderRadius: BorderRadius.circular(10),
+                      border: isCurr
+                          ? Border.all(color: AppColors.primaryGold, width: 1.5)
+                          : null,
+                    ),
+                    child: Text(
+                      done ? '✅ #${idx + 1}' : '⚡ #${idx + 1}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        color: isCurr
+                            ? Colors.white
+                            : (isDark ? Colors.white : Colors.black87),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF171D1A) : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: solved
+                    ? const Color(0xFF22C55E)
+                    : AppColors.primaryGold.withValues(alpha: 0.45),
+                width: solved ? 1.6 : 1.1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1F6E4A).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '📖 $reference',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF14532D),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryGold.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        solved
+                            ? '✅ +${d['my_points_earned'] ?? basePts} pts'
+                            : '⏱ ${elapsedSec}s • Up to ${basePts + maxBonus} pts',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (hint.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Hint: $hint',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontStyle: FontStyle.italic,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+
+                if (solved) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF22C55E).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFF22C55E).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '"$verseText"',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            height: 1.35,
+                          ),
+                        ),
+                        if (d['my_elapsed_ms'] != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Completed in ${(((d['my_elapsed_ms'] as num).toDouble()) / 1000.0).toStringAsFixed(1)}s',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Your Verse Order:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (_selectedWordIndices.isNotEmpty)
+                        GestureDetector(
+                          onTap: () => setState(() => _selectedWordIndices = []),
+                          child: const Text(
+                            'Clear',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.redAccent,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(minHeight: 74),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : const Color(0xFFF3F7F4),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.primaryGold.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: _selectedWordIndices.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Tap the shuffled words below in exact verse order...',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: isDark ? Colors.white54 : Colors.black45,
+                              ),
+                            ),
+                          )
+                        : Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: List.generate(_selectedWordIndices.length,
+                                (pos) {
+                              final wordIdx = _selectedWordIndices[pos];
+                              return GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(
+                                    () => _selectedWordIndices.removeAt(pos),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1F6E4A),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    shuffled[wordIdx],
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Word Tiles (Tap to place):',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: List.generate(shuffled.length, (i) {
+                      final used = _selectedWordIndices.contains(i);
+                      return GestureDetector(
+                        onTap: used
+                            ? null
+                            : () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _selectedWordIndices.add(i));
+                              },
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 150),
+                          opacity: used ? 0.25 : 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppColors.primaryGold
+                                    .withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: Text(
+                              shuffled[i],
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryGold,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: (!_isSubmitting &&
+                              _selectedWordIndices.length == shuffled.length)
+                          ? () => _submitSwordDrill(d)
+                          : null,
+                      icon: const Icon(Icons.bolt_rounded),
+                      label: Text(
+                        _selectedWordIndices.length == shuffled.length
+                            ? 'Submit Verse!'
+                            : 'Select all ${shuffled.length} words (${_selectedWordIndices.length}/${shuffled.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton.icon(
+                      onPressed:
+                          safeIdx > 0 ? () => _selectDrill(safeIdx - 1) : null,
+                      icon: const Icon(Icons.chevron_left),
+                      label: const Text('Prev'),
+                    ),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1F6E4A),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: safeIdx < drills.length - 1
+                          ? () => _selectDrill(safeIdx + 1)
+                          : () => _tabController.animateTo(3),
+                      icon: Icon(
+                        safeIdx < drills.length - 1
+                            ? Icons.chevron_right
+                            : Icons.emoji_events_outlined,
+                      ),
+                      label: Text(
+                        safeIdx < drills.length - 1 ? 'Next Verse' : 'Standings',
                       ),
                     ),
                   ],
@@ -940,7 +1428,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    '${t['members_count'] ?? 0} players • Trivia ${t['trivia_points'] ?? 0} • Treasures ${t['treasure_points'] ?? 0} • Field Games ${t['bonus_points'] ?? 0}',
+                    '${t['members_count'] ?? 0} players • Trivia ${t['trivia_points'] ?? 0} • Treasures ${t['treasure_points'] ?? 0} • Drill ${t['drill_points'] ?? 0} • Games ${t['bonus_points'] ?? 0}',
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.white70 : Colors.black54,

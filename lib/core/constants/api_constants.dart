@@ -124,6 +124,7 @@ class ApiConstants {
   static const String picnicJoinTeam = '/picnic/join-team/';
   static const String picnicAnswer = '/picnic/answer/';
   static const String picnicClaimTreasure = '/picnic/claim-treasure/';
+  static const String picnicSwordDrill = '/picnic/sword-drill/';
 
   // Audio Restream (Live Rebroadcast)
   static const String audioRestreamActive = '/audio-restream/active/';
