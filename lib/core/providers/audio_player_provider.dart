@@ -1005,11 +1005,11 @@ class AudioPlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   double get radioVolume => _radioVolume;
 
   Future<void> setRadioVolume(double level) async {
-    _radioVolume = level.clamp(0.0, 2.0);
+    _radioVolume = level.clamp(0.0, 1.0);
     if (_useAudioService && _audioHandler != null) {
       await _audioHandler!.setVolumeAndBoost(_radioVolume);
     } else if (_fallbackPlayer != null) {
-      await _fallbackPlayer!.setVolume(_radioVolume.clamp(0.0, 1.0));
+      await _fallbackPlayer!.setVolume(_radioVolume);
     }
     notifyListeners();
   }

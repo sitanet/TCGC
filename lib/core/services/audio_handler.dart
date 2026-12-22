@@ -39,32 +39,15 @@ class MyAudioHandler extends BaseAudioHandler with SeekHandler {
   AudioPlayer get player => _player;
 
   Future<void> setVolumeAndBoost(double level) async {
-    final clamped = level.clamp(0.0, 2.0);
-    if (clamped <= 1.0) {
-      _basePlayerVolume = clamped;
-      await _player.setVolume(clamped);
-      if (defaultTargetPlatform == TargetPlatform.android && _enhancerEnabled) {
-        try {
-          await _loudnessEnhancer.setTargetGain(0.0);
-          await _loudnessEnhancer.setEnabled(false);
-          _enhancerEnabled = false;
-        } catch (_) {}
-      }
-    } else {
-      _basePlayerVolume = 1.0;
-      await _player.setVolume(1.0);
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        try {
-          // just_audio converts targetGain * 1000 into Android millibels (1.0 == 1000 mB == +10 dB).
-          // Keep boost capped at +5.0 dB (0.50 == 500 mB) so broadcast peaks stay clean without clipping.
-          final targetGain = (clamped - 1.0) * 0.50;
-          await _loudnessEnhancer.setTargetGain(targetGain);
-          if (!_enhancerEnabled) {
-            await _loudnessEnhancer.setEnabled(true);
-            _enhancerEnabled = true;
-          }
-        } catch (_) {}
-      }
+    final clamped = level.clamp(0.0, 1.0);
+    _basePlayerVolume = clamped;
+    await _player.setVolume(clamped);
+    if (defaultTargetPlatform == TargetPlatform.android && _enhancerEnabled) {
+      try {
+        await _loudnessEnhancer.setTargetGain(0.0);
+        await _loudnessEnhancer.setEnabled(false);
+        _enhancerEnabled = false;
+      } catch (_) {}
     }
   }
 

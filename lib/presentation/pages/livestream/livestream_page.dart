@@ -1176,7 +1176,7 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                   child: Icon(
                     audioProvider.radioVolume <= 0.01
                         ? Icons.volume_off_rounded
-                        : (audioProvider.radioVolume > 1.05
+                        : (audioProvider.radioVolume >= 0.5
                             ? Icons.volume_up_rounded
                             : Icons.volume_down_rounded),
                     color: AppColors.primaryGold,
@@ -1196,9 +1196,9 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                       thumbColor: const Color(0xFFFFE082),
                     ),
                     child: Slider(
-                      value: audioProvider.radioVolume,
+                      value: audioProvider.radioVolume.clamp(0.0, 1.0),
                       min: 0.0,
-                      max: 2.0,
+                      max: 1.0,
                       onChanged: (val) => audioProvider.setRadioVolume(val),
                     ),
                   ),
@@ -1209,19 +1209,15 @@ class _LiveStreamPageState extends ConsumerState<LiveStreamPage>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
-                      color: audioProvider.radioVolume > 1.05
-                          ? AppColors.primaryGold.withValues(alpha: 0.22)
-                          : Colors.white.withValues(alpha: 0.08),
+                      color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '${(audioProvider.radioVolume * 100).round()}%',
-                      style: TextStyle(
+                      '${(audioProvider.radioVolume.clamp(0.0, 1.0) * 100).round()}%',
+                      style: const TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
-                        color: audioProvider.radioVolume > 1.05
-                            ? const Color(0xFFFFE082)
-                            : Colors.white70,
+                        color: Colors.white70,
                       ),
                     ),
                   ),
