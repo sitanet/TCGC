@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/utils/image_cache_manager.dart';
 
 class HomeFlyerSlide {
   final int id;
@@ -200,9 +201,12 @@ class _HomeFlyerModalState extends State<HomeFlyerModal> {
                               color: const Color(0xFF0C0C10),
                               child: CachedNetworkImage(
                                 imageUrl: slide.imageUrl,
+                                cacheManager: CustomImageCacheManager.instance,
                                 fit: BoxFit.cover,
                                 width: double.infinity,
                                 height: double.infinity,
+                                memCacheWidth: 900,
+                                maxWidthDiskCache: 900,
                                 placeholder: (context, url) => const Center(
                                   child: SizedBox(
                                     width: 28,

@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/image_cache_manager.dart';
 import '../../domain/entities/promotion.dart';
 
 class PromotionPopup extends StatefulWidget {
@@ -304,7 +305,10 @@ class _PromotionPopupState extends State<PromotionPopup> with TickerProviderStat
       onTap: () => _onLinkTap(promotion),
       child: CachedNetworkImage(
         imageUrl: promotion.imageUrl,
+        cacheManager: CustomImageCacheManager.instance,
         fit: BoxFit.contain,
+        memCacheWidth: 900,
+        maxWidthDiskCache: 900,
         placeholder: (context, url) => const Center(
           child: CircularProgressIndicator(color: AppColors.primaryGold),
         ),

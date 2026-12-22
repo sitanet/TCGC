@@ -62,6 +62,8 @@ class SermonCard extends StatelessWidget {
                         imageUrl: sermon.imageUrl!,
                         cacheManager: CustomImageCacheManager.instance,
                         fit: BoxFit.cover,
+                        memCacheWidth: 200,
+                        maxWidthDiskCache: 320,
                         placeholder: (context, url) => _buildPlaceholder(isDark),
                         errorWidget: (context, url, error) => _buildPlaceholder(isDark),
                         fadeInDuration: const Duration(milliseconds: 0),

@@ -57,6 +57,7 @@ import 'presentation/widgets/auth_required_sheet.dart';
 import 'data/services/ask_wing_ai_service.dart';
 import 'core/services/token_service.dart';
 import 'core/utils/error_handler.dart';
+import 'core/utils/image_cache_manager.dart';
 import 'data/services/audio_cache_service.dart';
 import 'data/services/local_database_service.dart';
 import 'data/services/feature_toggle_service.dart';
@@ -163,6 +164,13 @@ void main() async {
             }
           });
         }
+
+        Future.delayed(const Duration(seconds: 6), () async {
+          try {
+            await CustomImageCacheManager.enforceDiskBudget();
+            await AudioCacheService().initialize();
+          } catch (_) {}
+        });
 
         Future.delayed(const Duration(milliseconds: 1200), () async {
           try {

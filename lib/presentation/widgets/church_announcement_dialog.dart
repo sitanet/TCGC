@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/image_cache_manager.dart';
 import '../../data/services/church_announcement_service.dart';
 
 class ChurchAnnouncementDialog extends StatelessWidget {
@@ -137,8 +138,11 @@ class ChurchAnnouncementDialog extends StatelessWidget {
                       color: isDark ? Colors.grey[900] : Colors.grey[100],
                       child: CachedNetworkImage(
                         imageUrl: announcement.imageUrl!,
+                        cacheManager: CustomImageCacheManager.instance,
                         fit: BoxFit.cover,
                         width: double.infinity,
+                        memCacheWidth: 800,
+                        maxWidthDiskCache: 800,
                         placeholder: (context, url) => Container(
                           height: 160,
                           color: isDark ? Colors.grey[850] : Colors.grey[200],

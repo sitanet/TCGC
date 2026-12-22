@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/biometric_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/image_cache_manager.dart';
 import '../../../main.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/password_input_field.dart';
@@ -25,13 +26,47 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _faceLogin = false;
   bool _faceTransactions = false;
   bool _isSaving = false;
+  int _tempCacheBytes = 0;
+  bool _isClearingCache = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadPreferences();
+      _refreshCacheSize();
     });
+  }
+
+  Future<void> _refreshCacheSize() async {
+    final bytes = await CustomImageCacheManager.getTemporaryCacheBytes();
+    if (mounted) setState(() => _tempCacheBytes = bytes);
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    final mb = bytes / (1024 * 1024);
+    if (mb < 0.1) return '${(bytes / 1024).round()} KB';
+    return '${mb.toStringAsFixed(1)} MB';
+  }
+
+  Future<void> _handleClearTempCache() async {
+    if (_isClearingCache) return;
+    setState(() => _isClearingCache = true);
+    try {
+      await CustomImageCacheManager.clearAllTemporaryCaches();
+      await _refreshCacheSize();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Temporary cache cleared. Downloaded sermons were kept.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isClearingCache = false);
+    }
   }
 
   Future<void> _loadPreferences() async {
@@ -256,6 +291,67 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     Icons.lock_reset_outlined,
                   ),
                 ],
+              ]),
+              const SizedBox(height: 24),
+              _buildSettingsSection(context, isDark, 'Storage', [
+                InkWell(
+                  onTap: _isClearingCache ? null : _handleClearTempCache,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cleaning_services_outlined,
+                          size: 22,
+                          color: AppColors.primaryGold,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Clear Temporary Cache',
+                                style: Theme.of(context).textTheme.bodyLarge,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Using ${_formatBytes(_tempCacheBytes)} • Keeps downloaded sermons',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: isDark
+                                          ? Colors.grey[400]
+                                          : Colors.grey[600],
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_isClearingCache)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.primaryGold,
+                            ),
+                          )
+                        else
+                          Text(
+                            'Clear',
+                            style: TextStyle(
+                              color: AppColors.primaryGold,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               ]),
               const SizedBox(height: 100),
             ],

@@ -53,9 +53,11 @@ class AppImage extends StatelessWidget {
 
     Widget image;
     if (_isNetworkImage) {
-      // Calculate memory cache width to prevent OOM while preserving aspect ratio
+      // Calculate bounded memory & disk cache widths so images still appear
+      // immediately while avoiding saving multi-MB full-res files on disk.
       final cacheWidth = width != null ? (width! * 2).toInt() : 400;
-      
+      final diskWidth = cacheWidth.clamp(240, 800);
+
       image = CachedNetworkImage(
         imageUrl: imagePath!,
         cacheManager: CustomImageCacheManager.instance,
@@ -64,6 +66,7 @@ class AppImage extends StatelessWidget {
         fit: fit,
         alignment: Alignment.topCenter,
         memCacheWidth: cacheWidth,
+        maxWidthDiskCache: diskWidth,
         placeholder: (context, url) => placeholder,
         errorWidget: (context, url, error) => placeholder,
         // Use 0 duration when image is in memory cache to show instantly

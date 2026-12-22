@@ -57,15 +57,17 @@ class AudioCacheService {
     }
   }
 
-  /// Removes stale cached audio files from temp cache directories so app
-  /// storage stays bounded even after streaming many sermons.
+  /// Removes stale cached audio & orphan temp media files so app storage
+  /// stays bounded even after weeks of streaming sermons and sharing media.
   Future<void> _pruneStaleTempAudioCache(Directory tempDir) async {
     try {
-      const maxBytes = 50 * 1024 * 1024; // 50 MB cap
-      final cutoff = DateTime.now().subtract(const Duration(days: 7));
+      const maxBytes = 30 * 1024 * 1024; // 30 MB cap
+      final cutoff = DateTime.now().subtract(const Duration(days: 3));
+      final orphanCutoff = DateTime.now().subtract(const Duration(days: 2));
       final dirs = [
         Directory('${tempDir.path}/audio_buffer_cache'),
         Directory('${tempDir.path}/audio_cache'),
+        Directory('${tempDir.path}/audio_3min_cache'),
       ];
 
       final files = <File>[];
@@ -107,6 +109,28 @@ class AudioCacheService {
             await f.delete();
             totalBytes -= size;
           } catch (_) {}
+        }
+      }
+
+      // Remove loose temp media files (e.g. voice clips, picked photos, share cards) > 2 days old
+      await for (final entity in tempDir.list(recursive: false, followLinks: false)) {
+        if (entity is File) {
+          final lower = entity.path.toLowerCase();
+          if (lower.endsWith('.mp3') ||
+              lower.endsWith('.m4a') ||
+              lower.endsWith('.aac') ||
+              lower.endsWith('.wav') ||
+              lower.endsWith('.jpg') ||
+              lower.endsWith('.jpeg') ||
+              lower.endsWith('.png') ||
+              lower.endsWith('.webp')) {
+            try {
+              final st = await entity.stat();
+              if (st.modified.isBefore(orphanCutoff)) {
+                await entity.delete();
+              }
+            } catch (_) {}
+          }
         }
       }
     } catch (e) {
