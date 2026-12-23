@@ -49,6 +49,7 @@ class _WordQuizPageState extends State<WordQuizPage> {
   @override
   void initState() {
     super.initState();
+    PicnicService().fetchStatus(silent: true);
     _loadQuiz();
   }
 
@@ -380,26 +381,41 @@ class _WordQuizPageState extends State<WordQuizPage> {
                 ),
               ),
               const SizedBox(height: 18),
-              Text(
-                PicnicService().isEnabled && PicnicService().isTranscriptQuizLive
-                    ? 'Preparing Your 10-Question Picnic Quiz'
-                    : 'Preparing Your 20-Question Word Quiz',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Wing AI is crafting your personalized questions from the latest transcript...',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.4,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                ),
+              ListenableBuilder(
+                listenable: PicnicService(),
+                builder: (context, _) {
+                  final picnic = PicnicService();
+                  final isPicnic = picnic.isEnabled && picnic.isTranscriptQuizLive;
+                  return Column(
+                    children: [
+                      Text(
+                        isPicnic
+                            ? 'Preparing Your 10-Question Picnic Quiz'
+                            : 'Preparing Your 20-Question Word Quiz',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isPicnic
+                            ? 'Wing AI is crafting your 10 Picnic quiz questions from the selected transcript...'
+                            : 'Wing AI is crafting your personalized questions from the latest transcript...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.4,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),
