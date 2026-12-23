@@ -555,7 +555,6 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
   }
 
   Widget _buildHeroHeader(bool isDark, CommunityProvider p) {
-    final onlineCount = p.allMembers.where((m) => m.isOnline).length;
     final liveRoomsCount = p.rooms.where((r) => p.isRoomHosting(r.id)).length;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -670,14 +669,6 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      _heroStatPill(
-                        isDark,
-                        dotColor: Colors.greenAccent,
-                        label: '$onlineCount Online',
-                        textColor: Colors.greenAccent,
-                        bgColor: Colors.green.withValues(alpha: 0.18),
-                        borderColor: Colors.greenAccent.withValues(alpha: 0.35),
-                      ),
                       _heroStatPill(
                         isDark,
                         icon: Icons.groups_rounded,
@@ -1495,7 +1486,6 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
         if (a.isOnline == b.isOnline) return 0;
         return a.isOnline ? -1 : 1;
       });
-    final onlineCount = filtered.where((m) => m.isOnline).length;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 14, 16, 0),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -1600,21 +1590,6 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '$onlineCount / ${filtered.length} online',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.greenAccent : Colors.green[800],
                   ),
                 ),
               ),
