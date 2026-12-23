@@ -18,6 +18,7 @@ class PicnicService extends ChangeNotifier {
   String _displayName = '';
   bool _isLoading = false;
   bool _loadedOnce = false;
+  int _timersSyncedAtMs = 0;
   Map<String, dynamic> _data = {};
 
   bool get isLoading => _isLoading;
@@ -49,6 +50,39 @@ class PicnicService extends ChangeNotifier {
       (_data['quiz_points_per_question'] as num?)?.toInt() ?? 10;
   int get quizDurationSeconds =>
       (_data['quiz_duration_seconds'] as num?)?.toInt() ?? 300;
+
+  Map<String, dynamic>? _gameTimerRaw(String gameKey) {
+    final timers = _data['game_timers'];
+    if (timers is! Map) return null;
+    final entry = timers[gameKey];
+    return entry is Map ? Map<String, dynamic>.from(entry) : null;
+  }
+
+  int gameDurationSeconds(String gameKey) {
+    final raw = _gameTimerRaw(gameKey);
+    return (raw?['duration_seconds'] as num?)?.toInt() ?? 0;
+  }
+
+  int gameRemainingSeconds(String gameKey) {
+    final raw = _gameTimerRaw(gameKey);
+    if (raw == null) return 0;
+    final dur = (raw['duration_seconds'] as num?)?.toInt() ?? 0;
+    if (dur <= 0 || raw['expired'] == true) return 0;
+    final serverRem = (raw['remaining_seconds'] as num?)?.toInt() ?? 0;
+    if (serverRem <= 0 || _timersSyncedAtMs <= 0) return serverRem;
+    final elapsedSec =
+        ((DateTime.now().millisecondsSinceEpoch - _timersSyncedAtMs) / 1000)
+            .floor();
+    return (serverRem - elapsedSec).clamp(0, dur);
+  }
+
+  bool isGameExpired(String gameKey) {
+    final dur = gameDurationSeconds(gameKey);
+    if (dur <= 0) return false;
+    final raw = _gameTimerRaw(gameKey);
+    if (raw?['expired'] == true) return true;
+    return gameRemainingSeconds(gameKey) <= 0;
+  }
   String get title =>
       (_data['title']?.toString().trim().isNotEmpty ?? false)
           ? _data['title'].toString().trim()
@@ -90,7 +124,9 @@ class PicnicService extends ChangeNotifier {
   Map<String, dynamic>? get leadingTeam => teams.isNotEmpty ? teams.first : null;
 
   List<Map<String, dynamic>> unfoundTreasuresForPage(String pageKey) {
-    if (!isEnabled || !isTreasureHuntLive) return const [];
+    if (!isEnabled || !isTreasureHuntLive || isGameExpired('treasure_hunt')) {
+      return const [];
+    }
     final key = pageKey.trim().toLowerCase();
     return treasures
         .where(
@@ -102,11 +138,12 @@ class PicnicService extends ChangeNotifier {
         .toList();
   }
 
-  int get unfoundTreasureCount => isTreasureHuntLive
-      ? treasures
-          .where((t) => t['is_active'] != false && t['found_by_me'] != true)
-          .length
-      : 0;
+  int get unfoundTreasureCount =>
+      (isTreasureHuntLive && !isGameExpired('treasure_hunt'))
+          ? treasures
+              .where((t) => t['is_active'] != false && t['found_by_me'] != true)
+              .length
+          : 0;
 
   List<Map<String, dynamic>> _mapList(dynamic raw) {
     if (raw is! List) return const [];
@@ -150,6 +187,7 @@ class PicnicService extends ChangeNotifier {
       );
       if (res.isSuccess) {
         _data = Map<String, dynamic>.from(res.data);
+        _timersSyncedAtMs = DateTime.now().millisecondsSinceEpoch;
         _loadedOnce = true;
         _isLoading = false;
         notifyListeners();
@@ -179,6 +217,7 @@ class PicnicService extends ChangeNotifier {
       });
       if (res.isSuccess) {
         _data = Map<String, dynamic>.from(res.data);
+        _timersSyncedAtMs = DateTime.now().millisecondsSinceEpoch;
         notifyListeners();
         return (true, _data['message']?.toString() ?? 'Joined team!');
       }
@@ -205,6 +244,7 @@ class PicnicService extends ChangeNotifier {
             ? Map<String, dynamic>.from(map['answer_result'] as Map)
             : null;
         _data = map;
+        _timersSyncedAtMs = DateTime.now().millisecondsSinceEpoch;
         notifyListeners();
         return (true, ans, null);
       }
@@ -238,6 +278,7 @@ class PicnicService extends ChangeNotifier {
             ? Map<String, dynamic>.from(map['claim_result'] as Map)
             : null;
         _data = map;
+        _timersSyncedAtMs = DateTime.now().millisecondsSinceEpoch;
         notifyListeners();
         return (true, claim, null);
       }
@@ -269,6 +310,7 @@ class PicnicService extends ChangeNotifier {
             ? Map<String, dynamic>.from(map['drill_result'] as Map)
             : null;
         _data = map;
+        _timersSyncedAtMs = DateTime.now().millisecondsSinceEpoch;
         notifyListeners();
         return (true, drill, null);
       }

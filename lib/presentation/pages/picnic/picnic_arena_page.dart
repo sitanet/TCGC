@@ -24,6 +24,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   final Map<String, int> _drillElapsedMs = {};
   final Stopwatch _drillWatch = Stopwatch();
   Timer? _drillUiTimer;
+  Timer? _roundClockTimer;
   bool _isSubmitting = false;
 
   List<int> _wordsForDrill(String did) =>
@@ -58,6 +59,13 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
     });
     _pollTimer = Timer.periodic(const Duration(seconds: 12), (_) {
       if (mounted) _picnic.fetchStatus(silent: true);
+    });
+    _roundClockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final hasTicker = ['treasure_hunt', 'sword_drill', 'trivia'].any(
+        (k) => _picnic.gameDurationSeconds(k) > 0 && !_picnic.isGameExpired(k),
+      );
+      if (hasTicker) setState(() {});
     });
   }
 
@@ -102,6 +110,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _roundClockTimer?.cancel();
     _drillUiTimer?.cancel();
     _drillWatch.stop();
     _tabController.removeListener(_onTabChanged);
@@ -282,8 +291,61 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
     );
   }
 
+  String _formatRoundCountdown(int sec) {
+    final s = sec < 0 ? 0 : sec;
+    final m = s ~/ 60;
+    final r = s % 60;
+    return '${m.toString().padLeft(2, '0')}:${r.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildGameTimerBanner(String gameKey, bool isDark) {
+    final dur = _picnic.gameDurationSeconds(gameKey);
+    if (dur <= 0) return const SizedBox.shrink();
+    final expired = _picnic.isGameExpired(gameKey);
+    final rem = _picnic.gameRemainingSeconds(gameKey);
+    final Color accent = expired || rem <= 15
+        ? Colors.redAccent
+        : (rem <= 60 ? Colors.orange : const Color(0xFF1F6E4A));
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.2 : 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.65)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            expired ? Icons.timer_off_rounded : Icons.timer_rounded,
+            size: 18,
+            color: accent,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              expired
+                  ? "Time's Up! Wait for the host to start the next round."
+                  : 'Time Remaining: ${_formatRoundCountdown(rem)}',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: isDark ? Colors.white : accent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _answerQuestion(Map<String, dynamic> q, int optionIndex) async {
-    if (_isSubmitting || q['already_answered'] == true) return;
+    if (_isSubmitting ||
+        q['already_answered'] == true ||
+        _picnic.isGameExpired('trivia')) {
+      return;
+    }
     if (_picnic.myTeamId.isEmpty) {
       await _showTeamPickerSheet();
       if (_picnic.myTeamId.isEmpty || !mounted) return;
@@ -562,6 +624,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
+          _buildGameTimerBanner('treasure_hunt', isDark),
           Container(
             padding: const EdgeInsets.all(14),
             margin: const EdgeInsets.only(bottom: 12),
@@ -772,12 +835,14 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
     final mySelected = (q['my_selected_index'] as num?)?.toInt();
     final correctIdx = (q['correct_index'] as num?)?.toInt();
     final reference = q['reference']?.toString() ?? '';
+    final triviaExpired = _picnic.isGameExpired('trivia');
 
     return RefreshIndicator(
       onRefresh: () => _picnic.fetchStatus(),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
+          _buildGameTimerBanner('trivia', isDark),
           // Question Number Pills
           SizedBox(
             height: 36,
@@ -894,7 +959,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                     }
                   }
                   return GestureDetector(
-                    onTap: (answered || _isSubmitting)
+                    onTap: (answered || _isSubmitting || triviaExpired)
                         ? null
                         : () => _answerQuestion(q, i),
                     child: Container(
@@ -1005,7 +1070,11 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   }
 
   Future<void> _submitSwordDrill(Map<String, dynamic> d) async {
-    if (_isSubmitting || d['already_solved'] == true) return;
+    if (_isSubmitting ||
+        d['already_solved'] == true ||
+        _picnic.isGameExpired('sword_drill')) {
+      return;
+    }
     final did = d['id']?.toString() ?? '';
     final shuffled = (d['shuffled_words'] as List? ?? [])
         .map((e) => e.toString())
@@ -1071,7 +1140,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   }
 
   Future<void> _submitAllReadySwordDrills() async {
-    if (_isSubmitting) return;
+    if (_isSubmitting || _picnic.isGameExpired('sword_drill')) return;
     _commitCurrentDrillWatch();
     final drills = _picnic.drills;
     final readyDrills = <Map<String, dynamic>>[];
@@ -1181,6 +1250,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
     final basePts = (d['base_points'] as num?)?.toInt() ?? 25;
     final maxBonus = (d['speed_bonus_max'] as num?)?.toInt() ?? 25;
     final elapsedSec = (_totalElapsedForDrill(did) / 1000.0).toStringAsFixed(1);
+    final drillExpired = _picnic.isGameExpired('sword_drill');
 
     int readyCount = 0;
     int unsolvedCount = 0;
@@ -1199,6 +1269,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
+          _buildGameTimerBanner('sword_drill', isDark),
           // Drill selector pills
           SizedBox(
             height: 36,
@@ -1502,6 +1573,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                         ),
                       ),
                       onPressed: (!_isSubmitting &&
+                              !drillExpired &&
                               selectedWords.length == shuffled.length)
                           ? () => _submitSwordDrill(d)
                           : null,
@@ -1528,7 +1600,9 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      onPressed: _isSubmitting ? null : _submitAllReadySwordDrills,
+                      onPressed: (_isSubmitting || drillExpired)
+                          ? null
+                          : _submitAllReadySwordDrills,
                       icon: const Icon(Icons.done_all_rounded),
                       label: Text(
                         'Submit Entire Game ($readyCount/$unsolvedCount Ready)',
