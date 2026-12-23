@@ -24,6 +24,16 @@ class PicnicService extends ChangeNotifier {
   bool get hasLoaded => _loadedOnce;
   bool get isEnabled => _data['enabled'] == true;
   bool get modalEnabled => _data['modal_enabled'] != false;
+  bool get isTreasureHuntLive =>
+      (_data['games_enabled'] is Map) &&
+      _data['games_enabled']['treasure_hunt'] == true;
+  bool get isSwordDrillLive =>
+      (_data['games_enabled'] is Map) &&
+      _data['games_enabled']['sword_drill'] == true;
+  bool get isTriviaLive =>
+      (_data['games_enabled'] is Map) &&
+      _data['games_enabled']['trivia'] == true;
+  bool get anyGameLive => isTreasureHuntLive || isSwordDrillLive || isTriviaLive;
   String get title =>
       (_data['title']?.toString().trim().isNotEmpty ?? false)
           ? _data['title'].toString().trim()
@@ -65,7 +75,7 @@ class PicnicService extends ChangeNotifier {
   Map<String, dynamic>? get leadingTeam => teams.isNotEmpty ? teams.first : null;
 
   List<Map<String, dynamic>> unfoundTreasuresForPage(String pageKey) {
-    if (!isEnabled) return const [];
+    if (!isEnabled || !isTreasureHuntLive) return const [];
     final key = pageKey.trim().toLowerCase();
     return treasures
         .where(
@@ -77,8 +87,11 @@ class PicnicService extends ChangeNotifier {
         .toList();
   }
 
-  int get unfoundTreasureCount =>
-      treasures.where((t) => t['is_active'] != false && t['found_by_me'] != true).length;
+  int get unfoundTreasureCount => isTreasureHuntLive
+      ? treasures
+          .where((t) => t['is_active'] != false && t['found_by_me'] != true)
+          .length
+      : 0;
 
   List<Map<String, dynamic>> _mapList(dynamic raw) {
     if (raw is! List) return const [];

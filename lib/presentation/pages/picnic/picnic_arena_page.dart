@@ -49,7 +49,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   void _syncDrillTimer() {
     final drills = _picnic.drills;
     final onDrillTab = _tabController.index == 1;
-    if (!onDrillTab || drills.isEmpty) {
+    if (!onDrillTab || !_picnic.isSwordDrillLive || drills.isEmpty) {
       _drillWatch.stop();
       _drillUiTimer?.cancel();
       return;
@@ -365,7 +365,9 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Your Score: ${_picnic.myPoints} pts • ${_picnic.unfoundTreasureCount} hidden treasures left',
+                            _picnic.isTreasureHuntLive
+                                ? 'Your Score: ${_picnic.myPoints} pts • ${_picnic.unfoundTreasureCount} hidden treasures left'
+                                : 'Your Score: ${_picnic.myPoints} pts • Games unlock live by host',
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.82),
                               fontSize: 11.5,
@@ -423,11 +425,11 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                     fontWeight: FontWeight.w800,
                     fontSize: 11.5,
                   ),
-                  tabs: const [
-                    Tab(text: '🔍 Hunt'),
-                    Tab(text: '⚡ Drill'),
-                    Tab(text: '❓ Trivia'),
-                    Tab(text: '🏆 Scores'),
+                  tabs: [
+                    Tab(text: _picnic.isTreasureHuntLive ? '🟢 Hunt' : '🔒 Hunt'),
+                    Tab(text: _picnic.isSwordDrillLive ? '⚡ Drill' : '🔒 Drill'),
+                    Tab(text: _picnic.isTriviaLive ? '🟢 Trivia' : '🔒 Trivia'),
+                    const Tab(text: '🏆 Scores'),
                   ],
                 ),
               ),
@@ -451,7 +453,81 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
     );
   }
 
+  Widget _buildGameLockedCard(bool isDark, String title, String subtitle, String emoji) {
+    return RefreshIndicator(
+      onRefresh: () => _picnic.fetchStatus(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 36, 20, 32),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF171D1A) : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: AppColors.primaryGold.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(emoji, style: const TextStyle(fontSize: 44)),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1F6E4A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => _picnic.fetchStatus(),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text(
+                    'Check If Started',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTreasureHuntTab(bool isDark) {
+    if (!_picnic.isTreasureHuntLive) {
+      return _buildGameLockedCard(
+        isDark,
+        'Treasure Hunt Has Not Started Yet',
+        'Pick your Picnic team above while you wait! Once the host announces Treasure Hunt, clues and glowing treasures will unlock automatically across the app.',
+        '🔍🔒',
+      );
+    }
     final treasures = _picnic.treasures;
     return RefreshIndicator(
       onRefresh: () => _picnic.fetchStatus(),
@@ -644,6 +720,14 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   }
 
   Widget _buildTriviaTab(bool isDark) {
+    if (!_picnic.isTriviaLive) {
+      return _buildGameLockedCard(
+        isDark,
+        'Bible Trivia Has Not Started Yet',
+        'Join your team and stay ready! Trivia questions unlock right here as soon as the host starts the Bible Trivia round.',
+        '❓🔒',
+      );
+    }
     final questions = _picnic.questions;
     if (questions.isEmpty) {
       return const Center(
@@ -954,6 +1038,14 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   }
 
   Widget _buildSwordDrillTab(bool isDark) {
+    if (!_picnic.isSwordDrillLive) {
+      return _buildGameLockedCard(
+        isDark,
+        'Sword Drill Has Not Started Yet',
+        'Get your fingers ready! Shuffled Bible verses will unlock with the live speed stopwatch when the host starts Sword Drill.',
+        '⚡🔒',
+      );
+    }
     final drills = _picnic.drills;
     if (drills.isEmpty) {
       return const Center(

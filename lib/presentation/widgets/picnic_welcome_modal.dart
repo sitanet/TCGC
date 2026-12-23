@@ -88,7 +88,7 @@ class PicnicWelcomeModal extends StatelessWidget {
                 ),
               ),
             ],
-            if (treasureCount > 0) ...[
+            if (picnic.isTreasureHuntLive && treasureCount > 0) ...[
               const SizedBox(height: 12),
               Container(
                 padding:
@@ -116,6 +116,30 @@ class PicnicWelcomeModal extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ] else if (picnic.isSwordDrillLive || picnic.isTriviaLive) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.primaryGold.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  picnic.isSwordDrillLive
+                      ? '⚡ Sword Drill is LIVE now! Race the stopwatch!'
+                      : '❓ Bible Trivia is LIVE now! Score for your team!',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFFFFE082),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],

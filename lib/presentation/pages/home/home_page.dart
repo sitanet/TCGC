@@ -1833,13 +1833,39 @@ class _HomePageState extends ConsumerState<HomePage> {
                                   ),
                                 ),
                               ),
-                              if (unfound > 0) ...[
+                              if (picnic.isTreasureHuntLive && unfound > 0) ...[
                                 const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
                                     '💎 $unfound Treasures Left',
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
+                                      color: Color(0xFFFFE082),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ] else if (picnic.isSwordDrillLive) ...[
+                                const SizedBox(width: 6),
+                                const Flexible(
+                                  child: Text(
+                                    '⚡ Sword Drill LIVE',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Color(0xFFFFE082),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ] else if (picnic.isTriviaLive) ...[
+                                const SizedBox(width: 6),
+                                const Flexible(
+                                  child: Text(
+                                    '❓ Trivia LIVE',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
                                       color: Color(0xFFFFE082),
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w800,
