@@ -142,7 +142,10 @@ class _HomePageState extends ConsumerState<HomePage> {
     _loadActiveRestream();
     _loadMixlrLiveStatus();
     _liveStatusTimer = Timer.periodic(const Duration(seconds: 45), (_) {
-      if (mounted) _loadMixlrLiveStatus();
+      if (mounted) {
+        _loadMixlrLiveStatus();
+        PicnicService().fetchStatus(silent: true);
+      }
     });
     // Load data after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -342,9 +345,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   Future<void> _loadData({bool forceRefresh = false}) async {
     _loadActiveRestream();
     _loadMixlrLiveStatus();
-    _liveStatusTimer = Timer.periodic(const Duration(seconds: 45), (_) {
-      if (mounted) _loadMixlrLiveStatus();
-    });
+    PicnicService().fetchStatus(silent: true);
     if (!mounted) return;
     // Only show full loading spinner if we have NO cached data at all
     if (_sermons.isEmpty && _staticSermons.isEmpty) {

@@ -381,7 +381,9 @@ class _WordQuizPageState extends State<WordQuizPage> {
               ),
               const SizedBox(height: 18),
               Text(
-                'Preparing Your 20-Question Word Quiz',
+                PicnicService().isEnabled && PicnicService().isTranscriptQuizLive
+                    ? 'Preparing Your 10-Question Picnic Quiz'
+                    : 'Preparing Your 20-Question Word Quiz',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 17,

@@ -20,10 +20,29 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   Timer? _pollTimer;
   int _questionIdx = 0;
   int _drillIdx = 0;
-  List<int> _selectedWordIndices = [];
+  final Map<String, List<int>> _drillSelections = {};
+  final Map<String, int> _drillElapsedMs = {};
   final Stopwatch _drillWatch = Stopwatch();
   Timer? _drillUiTimer;
   bool _isSubmitting = false;
+
+  List<int> _wordsForDrill(String did) =>
+      _drillSelections.putIfAbsent(did, () => <int>[]);
+
+  int _totalElapsedForDrill(String did) =>
+      (_drillElapsedMs[did] ?? 0) + _drillWatch.elapsedMilliseconds;
+
+  void _commitCurrentDrillWatch() {
+    final drills = _picnic.drills;
+    if (drills.isEmpty) return;
+    final cur = drills[_drillIdx.clamp(0, drills.length - 1)];
+    final did = cur['id']?.toString() ?? '';
+    if (did.isNotEmpty && _drillWatch.elapsedMilliseconds > 0) {
+      _drillElapsedMs[did] =
+          (_drillElapsedMs[did] ?? 0) + _drillWatch.elapsedMilliseconds;
+    }
+    _drillWatch.reset();
+  }
 
   @override
   void initState() {
@@ -73,10 +92,9 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
   }
 
   void _selectDrill(int idx) {
+    _commitCurrentDrillWatch();
     setState(() {
       _drillIdx = idx;
-      _selectedWordIndices = [];
-      _drillWatch.reset();
     });
     _syncDrillTimer();
   }
@@ -988,22 +1006,24 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
 
   Future<void> _submitSwordDrill(Map<String, dynamic> d) async {
     if (_isSubmitting || d['already_solved'] == true) return;
+    final did = d['id']?.toString() ?? '';
     final shuffled = (d['shuffled_words'] as List? ?? [])
         .map((e) => e.toString())
         .toList();
-    if (_selectedWordIndices.length != shuffled.length) return;
+    final selectedIndices = _wordsForDrill(did);
+    if (selectedIndices.length != shuffled.length) return;
 
     if (_picnic.myTeamId.isEmpty) {
       await _showTeamPickerSheet();
       if (_picnic.myTeamId.isEmpty || !mounted) return;
     }
 
-    final arranged = _selectedWordIndices.map((i) => shuffled[i]).toList();
-    final elapsedMs = _drillWatch.elapsedMilliseconds;
+    final arranged = selectedIndices.map((i) => shuffled[i]).toList();
+    final elapsedMs = _totalElapsedForDrill(did);
     setState(() => _isSubmitting = true);
     HapticFeedback.selectionClick();
     final (ok, res, err) = await _picnic.submitSwordDrill(
-      d['id']?.toString() ?? '',
+      did,
       arranged,
       elapsedMs,
     );
@@ -1019,7 +1039,10 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
 
     if (res['is_correct'] == true) {
       _drillWatch.stop();
+      _drillWatch.reset();
       _drillUiTimer?.cancel();
+      _drillSelections.remove(did);
+      _drillElapsedMs.remove(did);
       final pts = (res['points_earned'] as num?)?.toInt() ?? 0;
       final bonus = (res['speed_bonus'] as num?)?.toInt() ?? 0;
       final secText = (elapsedMs / 1000.0).toStringAsFixed(1);
@@ -1047,6 +1070,84 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
     }
   }
 
+  Future<void> _submitAllReadySwordDrills() async {
+    if (_isSubmitting) return;
+    _commitCurrentDrillWatch();
+    final drills = _picnic.drills;
+    final readyDrills = <Map<String, dynamic>>[];
+    for (final d in drills) {
+      if (d['already_solved'] == true) continue;
+      final did = d['id']?.toString() ?? '';
+      final shuffled = (d['shuffled_words'] as List? ?? [])
+          .map((e) => e.toString())
+          .toList();
+      final picked = _wordsForDrill(did);
+      if (shuffled.isNotEmpty && picked.length == shuffled.length) {
+        readyDrills.add(d);
+      }
+    }
+    if (readyDrills.isEmpty) return;
+
+    if (_picnic.myTeamId.isEmpty) {
+      await _showTeamPickerSheet();
+      if (_picnic.myTeamId.isEmpty || !mounted) return;
+    }
+
+    setState(() => _isSubmitting = true);
+    int solvedCount = 0;
+    int wrongCount = 0;
+    int totalEarned = 0;
+    int? firstWrongIdx;
+
+    for (final d in readyDrills) {
+      final did = d['id']?.toString() ?? '';
+      final shuffled = (d['shuffled_words'] as List? ?? [])
+          .map((e) => e.toString())
+          .toList();
+      final picked = _wordsForDrill(did);
+      final arranged = picked.map((i) => shuffled[i]).toList();
+      final elapsedMs = (_drillElapsedMs[did] ?? 8000).clamp(1000, 300000);
+
+      final (ok, res, _) = await _picnic.submitSwordDrill(
+        did,
+        arranged,
+        elapsedMs,
+      );
+      if (ok && res != null && res['is_correct'] == true) {
+        solvedCount++;
+        totalEarned += (res['points_earned'] as num?)?.toInt() ?? 0;
+        _drillSelections.remove(did);
+        _drillElapsedMs.remove(did);
+      } else {
+        wrongCount++;
+        firstWrongIdx ??= drills.indexWhere((x) => x['id']?.toString() == did);
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _isSubmitting = false;
+      if (firstWrongIdx != null && firstWrongIdx >= 0) {
+        _drillIdx = firstWrongIdx;
+      }
+    });
+    _syncDrillTimer();
+
+    HapticFeedback.heavyImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          wrongCount == 0
+              ? '🎉 Submitted $solvedCount verse${solvedCount == 1 ? '' : 's'}! +$totalEarned pts for ${_picnic.myTeam?['name'] ?? 'your team'}!'
+              : '⚡ Solved $solvedCount verse(s) (+$totalEarned pts). $wrongCount verse(s) need rearranging!',
+        ),
+        backgroundColor:
+            wrongCount == 0 ? const Color(0xFF1F6E4A) : Colors.deepOrange,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
   Widget _buildSwordDrillTab(bool isDark) {
     if (!_picnic.isSwordDrillLive) {
       return _buildGameLockedCard(
@@ -1068,16 +1169,30 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
 
     final safeIdx = _drillIdx.clamp(0, drills.length - 1);
     final d = drills[safeIdx];
+    final did = d['id']?.toString() ?? '';
     final shuffled = (d['shuffled_words'] as List? ?? [])
         .map((e) => e.toString())
         .toList();
+    final selectedWords = _wordsForDrill(did);
     final solved = d['already_solved'] == true;
     final reference = d['reference']?.toString() ?? 'Bible Verse';
     final hint = d['hint']?.toString() ?? '';
     final verseText = d['verse_text']?.toString() ?? '';
     final basePts = (d['base_points'] as num?)?.toInt() ?? 25;
     final maxBonus = (d['speed_bonus_max'] as num?)?.toInt() ?? 25;
-    final elapsedSec = (_drillWatch.elapsedMilliseconds / 1000.0).toStringAsFixed(1);
+    final elapsedSec = (_totalElapsedForDrill(did) / 1000.0).toStringAsFixed(1);
+
+    int readyCount = 0;
+    int unsolvedCount = 0;
+    for (final item in drills) {
+      if (item['already_solved'] == true) continue;
+      unsolvedCount++;
+      final id = item['id']?.toString() ?? '';
+      final words = (item['shuffled_words'] as List? ?? []);
+      if (words.isNotEmpty && _wordsForDrill(id).length == words.length) {
+        readyCount++;
+      }
+    }
 
     return RefreshIndicator(
       onRefresh: () => _picnic.fetchStatus(),
@@ -1093,8 +1208,10 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
               separatorBuilder: (_, __) => const SizedBox(width: 6),
               itemBuilder: (_, idx) {
                 final item = drills[idx];
+                final itemId = item['id']?.toString() ?? '';
                 final isCurr = idx == safeIdx;
                 final done = item['already_solved'] == true;
+                final hasDraft = !done && _wordsForDrill(itemId).isNotEmpty;
                 return GestureDetector(
                   onTap: () => _selectDrill(idx),
                   child: Container(
@@ -1105,16 +1222,20 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                           ? const Color(0xFF1F6E4A)
                           : (done
                               ? const Color(0xFF22C55E).withValues(alpha: 0.25)
-                              : (isDark
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : Colors.black.withValues(alpha: 0.06))),
+                              : (hasDraft
+                                  ? AppColors.primaryGold.withValues(alpha: 0.22)
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.06)))),
                       borderRadius: BorderRadius.circular(10),
                       border: isCurr
                           ? Border.all(color: AppColors.primaryGold, width: 1.5)
                           : null,
                     ),
                     child: Text(
-                      done ? '✅ #${idx + 1}' : '⚡ #${idx + 1}',
+                      done
+                          ? '✅ #${idx + 1}'
+                          : (hasDraft ? '📝 #${idx + 1}' : '⚡ #${idx + 1}'),
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 12,
@@ -1247,9 +1368,9 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      if (_selectedWordIndices.isNotEmpty)
+                      if (selectedWords.isNotEmpty)
                         GestureDetector(
-                          onTap: () => setState(() => _selectedWordIndices = []),
+                          onTap: () => setState(() => _drillSelections[did] = []),
                           child: const Text(
                             'Clear',
                             style: TextStyle(
@@ -1275,7 +1396,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                         color: AppColors.primaryGold.withValues(alpha: 0.35),
                       ),
                     ),
-                    child: _selectedWordIndices.isEmpty
+                    child: selectedWords.isEmpty
                         ? Center(
                             child: Text(
                               'Tap the shuffled words below in exact verse order...',
@@ -1288,14 +1409,14 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                         : Wrap(
                             spacing: 6,
                             runSpacing: 6,
-                            children: List.generate(_selectedWordIndices.length,
+                            children: List.generate(selectedWords.length,
                                 (pos) {
-                              final wordIdx = _selectedWordIndices[pos];
+                              final wordIdx = selectedWords[pos];
                               return GestureDetector(
                                 onTap: () {
                                   HapticFeedback.selectionClick();
                                   setState(
-                                    () => _selectedWordIndices.removeAt(pos),
+                                    () => _wordsForDrill(did).removeAt(pos),
                                   );
                                 },
                                 child: Container(
@@ -1330,13 +1451,13 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                     spacing: 8,
                     runSpacing: 8,
                     children: List.generate(shuffled.length, (i) {
-                      final used = _selectedWordIndices.contains(i);
+                      final used = selectedWords.contains(i);
                       return GestureDetector(
                         onTap: used
                             ? null
                             : () {
                                 HapticFeedback.selectionClick();
-                                setState(() => _selectedWordIndices.add(i));
+                                setState(() => _wordsForDrill(did).add(i));
                               },
                         child: AnimatedOpacity(
                           duration: const Duration(milliseconds: 150),
@@ -1381,14 +1502,36 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                         ),
                       ),
                       onPressed: (!_isSubmitting &&
-                              _selectedWordIndices.length == shuffled.length)
+                              selectedWords.length == shuffled.length)
                           ? () => _submitSwordDrill(d)
                           : null,
                       icon: const Icon(Icons.bolt_rounded),
                       label: Text(
-                        _selectedWordIndices.length == shuffled.length
-                            ? 'Submit Verse!'
-                            : 'Select all ${shuffled.length} words (${_selectedWordIndices.length}/${shuffled.length})',
+                        selectedWords.length == shuffled.length
+                            ? 'Submit This Verse!'
+                            : 'Select all ${shuffled.length} words (${selectedWords.length}/${shuffled.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
+                if (readyCount > 0) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1F6E4A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: _isSubmitting ? null : _submitAllReadySwordDrills,
+                      icon: const Icon(Icons.done_all_rounded),
+                      label: Text(
+                        'Submit Entire Game ($readyCount/$unsolvedCount Ready)',
                         style: const TextStyle(fontWeight: FontWeight.w900),
                       ),
                     ),
