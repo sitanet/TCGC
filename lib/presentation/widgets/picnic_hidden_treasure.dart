@@ -55,10 +55,11 @@ class _PicnicHiddenTreasureSpotState extends State<PicnicHiddenTreasureSpot>
         builder: (ctx, setDlgState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text('You Spotted a Treasure!'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               const Text(
                 'Pick your Picnic team first so your points count on the leaderboard:',
                 style: TextStyle(fontSize: 13),
@@ -102,6 +103,7 @@ class _PicnicHiddenTreasureSpotState extends State<PicnicHiddenTreasureSpot>
                 );
               }),
             ],
+            ),
           ),
           actions: [
             TextButton(

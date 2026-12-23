@@ -117,6 +117,9 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
               bottom: MediaQuery.of(ctx).viewInsets.bottom,
             ),
             child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+              ),
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF181A1F) : Colors.white,
@@ -158,58 +161,65 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ..._picnic.teams.map((t) {
-                    final tid = t['id']?.toString() ?? '';
-                    final color = _parseColor(t['color_hex']?.toString());
-                    final active = tid == selectedId;
-                    return GestureDetector(
-                      onTap: () => setModalState(() => selectedId = tid),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? color.withValues(alpha: 0.14)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: active
-                                ? color
-                                : Colors.grey.withValues(alpha: 0.3),
-                            width: active ? 2 : 1,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              t['emoji']?.toString() ?? '🏆',
-                              style: const TextStyle(fontSize: 22),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                t['name']?.toString() ?? '',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _picnic.teams.map((t) {
+                          final tid = t['id']?.toString() ?? '';
+                          final color = _parseColor(t['color_hex']?.toString());
+                          final active = tid == selectedId;
+                          return GestureDetector(
+                            onTap: () => setModalState(() => selectedId = tid),
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? color.withValues(alpha: 0.14)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: active
+                                      ? color
+                                      : Colors.grey.withValues(alpha: 0.3),
+                                  width: active ? 2 : 1,
                                 ),
                               ),
-                            ),
-                            Text(
-                              '${t['total_points'] ?? 0} pts',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: color,
+                              child: Row(
+                                children: [
+                                  Text(
+                                    t['emoji']?.toString() ?? '🏆',
+                                    style: const TextStyle(fontSize: 22),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      t['name']?.toString() ?? '',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${t['total_points'] ?? 0} pts',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: color,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
+                          );
+                        }).toList(),
                       ),
-                    );
-                  }),
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(

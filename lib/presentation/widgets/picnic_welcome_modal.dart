@@ -17,7 +17,7 @@ class PicnicWelcomeModal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final picnic = PicnicService();
-    final teams = picnic.teams.take(4).toList();
+    final teams = picnic.teams;
     final treasureCount = picnic.unfoundTreasureCount;
 
     return Dialog(
@@ -41,9 +41,10 @@ class PicnicWelcomeModal extends StatelessWidget {
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
@@ -203,7 +204,8 @@ class PicnicWelcomeModal extends StatelessWidget {
                 style: TextStyle(color: Colors.white60, fontWeight: FontWeight.w600),
               ),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );
