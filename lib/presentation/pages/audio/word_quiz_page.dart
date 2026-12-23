@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/services/api_service.dart';
+import '../../../data/services/picnic_service.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../auth/auth_flow_page.dart';
 
@@ -34,6 +35,10 @@ class _WordQuizPageState extends State<WordQuizPage> {
   int _pointsPerQuestion = 10;
   bool _isCompleted = false;
   bool _showResults = false;
+  bool _isPicnicQuiz = false;
+  String _picnicTeamName = '';
+  String _picnicTeamEmoji = '';
+  int _picnicTeamPoints = 0;
 
   @override
   void initState() {
@@ -49,7 +54,10 @@ class _WordQuizPageState extends State<WordQuizPage> {
     });
 
     try {
-      final res = await _api.get(ApiConstants.wordQuiz);
+      final cid = await PicnicService().getOrCreateClientId();
+      final res = await _api.get(
+        '${ApiConstants.wordQuiz}?client_id=${Uri.encodeComponent(cid)}',
+      );
       if (!mounted) return;
 
       if (res.isSuccess) {
@@ -105,6 +113,10 @@ class _WordQuizPageState extends State<WordQuizPage> {
           _isCompleted = completed;
           _showResults = completed;
           _currentIndex = startIndex;
+          _isPicnicQuiz = data['is_picnic_quiz'] == true;
+          _picnicTeamName = data['team_name']?.toString() ?? '';
+          _picnicTeamEmoji = data['team_emoji']?.toString() ?? '';
+          _picnicTeamPoints = (data['team_total_points'] as int?) ?? 0;
           _isLoading = false;
         });
       } else {
@@ -138,10 +150,15 @@ class _WordQuizPageState extends State<WordQuizPage> {
     });
 
     try {
+      final picnic = PicnicService();
+      final cid = await picnic.getOrCreateClientId();
       final res = await _api.post(ApiConstants.wordQuizAnswer, {
         'transcript_id': _transcriptId,
         'question_index': qIdx,
         'selected_index': optionIndex,
+        'client_id': cid,
+        if (picnic.myTeamId.isNotEmpty) 'team_id': picnic.myTeamId,
+        if (picnic.myName.isNotEmpty) 'display_name': picnic.myName,
       });
       if (!mounted) return;
       if (res.isSuccess) {
@@ -151,8 +168,17 @@ class _WordQuizPageState extends State<WordQuizPage> {
           _pointsEarned = (d['points_earned'] as int?) ?? _pointsEarned;
           _totalPoints = (d['total_points'] as int?) ?? _totalPoints;
           _isCompleted = d['is_completed'] == true;
+          _isPicnicQuiz = d['is_picnic_quiz'] == true || _isPicnicQuiz;
+          if (d['team_name'] != null) _picnicTeamName = d['team_name'].toString();
+          if (d['team_emoji'] != null) _picnicTeamEmoji = d['team_emoji'].toString();
+          if (d['team_total_points'] != null) {
+            _picnicTeamPoints = (d['team_total_points'] as int?) ?? _picnicTeamPoints;
+          }
           _isSubmitting = false;
         });
+        if (_isPicnicQuiz) {
+          picnic.fetchStatus(silent: true);
+        }
       } else {
         setState(() {
           _selectedAnswers.remove(qIdx);
@@ -427,14 +453,14 @@ class _WordQuizPageState extends State<WordQuizPage> {
                         color: AppColors.primaryGold,
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.menu_book_rounded, size: 12, color: Colors.black),
                           SizedBox(width: 5),
                           Text(
-                            'LATEST MESSAGE',
-                            style: TextStyle(
+                            _isPicnicQuiz ? 'PICNIC TEAM QUIZ' : 'LATEST MESSAGE',
+                            style: const TextStyle(
                               color: Colors.black,
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
@@ -485,7 +511,9 @@ class _WordQuizPageState extends State<WordQuizPage> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  '$_categoryName  •  $_speakerName',
+                  _isPicnicQuiz && _picnicTeamName.isNotEmpty
+                      ? '$_categoryName  •  $_picnicTeamEmoji $_picnicTeamName ($_picnicTeamPoints pts)'
+                      : '$_categoryName  •  $_speakerName',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

@@ -1721,7 +1721,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
-  void _openWordQuiz(BuildContext context) {
+  Future<void> _openWordQuiz(BuildContext context) async {
     HapticFeedback.lightImpact();
     final auth = ref.read(authChangeNotifierProvider);
     if (!auth.isAuthenticated) {
@@ -1733,6 +1733,80 @@ class _HomePageState extends ConsumerState<HomePage> {
         featureIcon: Icons.quiz_rounded,
       );
       return;
+    }
+    final picnic = PicnicService();
+    if (picnic.isEnabled &&
+        picnic.isTranscriptQuizLive &&
+        picnic.myTeamId.isEmpty &&
+        picnic.teams.isNotEmpty) {
+      String selectedId = picnic.teams.first['id']?.toString() ?? '';
+      final picked = await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: const Text('Pick Team for Picnic Quiz'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Choose your team so your 10-question Word Quiz points count on the Picnic Leaderboard:',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                ...picnic.teams.map((t) {
+                  final tid = t['id']?.toString() ?? '';
+                  final isSel = tid == selectedId;
+                  return GestureDetector(
+                    onTap: () => setDlgState(() => selectedId = tid),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSel
+                            ? AppColors.primaryGold.withValues(alpha: 0.16)
+                            : null,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isSel
+                              ? AppColors.primaryGold
+                              : Colors.grey.withValues(alpha: 0.3),
+                          width: isSel ? 2 : 1,
+                        ),
+                      ),
+                      child: Text(
+                        '${t['emoji'] ?? ''} ${t['name'] ?? ''}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1F6E4A),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(ctx, selectedId),
+                child: const Text('Join & Play'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (picked == null || picked.isEmpty || !context.mounted) return;
+      await picnic.joinTeam(picked);
+      if (!context.mounted) return;
     }
     Navigator.push(
       context,
@@ -1916,152 +1990,175 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   Widget _buildWordQuizCard(BuildContext context, bool isDark) {
     final horizontalPadding = Responsive.horizontalPadding(context);
+    final picnic = PicnicService();
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _openWordQuiz(context),
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xFF282012),
-                  Color(0xFF171410),
-                ],
-              ),
+    return ListenableBuilder(
+      listenable: picnic,
+      builder: (context, _) {
+        final isPicnicQuiz = picnic.isEnabled && picnic.isTranscriptQuizLive;
+        final myTeam = picnic.myTeam;
+
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _openWordQuiz(context),
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: AppColors.primaryGold.withValues(alpha: 0.55),
-                width: 1.1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primaryGold.withValues(alpha: 0.16),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryGold.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: AppColors.primaryGold.withValues(alpha: 0.4),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isPicnicQuiz
+                        ? const [Color(0xFF143D29), Color(0xFF182A20)]
+                        : const [Color(0xFF282012), Color(0xFF171410)],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: AppColors.primaryGold.withValues(alpha: 0.55),
+                    width: 1.1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isPicnicQuiz
+                              ? const Color(0xFF1F6E4A)
+                              : AppColors.primaryGold)
+                          .withValues(alpha: 0.18),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
-                  ),
-                  child: const Icon(
-                    Icons.quiz_rounded,
-                    color: AppColors.primaryGold,
-                    size: 25,
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryGold.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.primaryGold.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.quiz_rounded,
+                        color: AppColors.primaryGold,
+                        size: 25,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryGold,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              'WORD QUIZ',
-                              style: TextStyle(
-                                color: Colors.black,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryGold,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  isPicnicQuiz ? 'PICNIC QUIZ' : 'WORD QUIZ',
+                                  style: const TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
                               ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  isPicnicQuiz
+                                      ? '10 Questions • Team Score'
+                                      : '20 Questions • Earn Points',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            isPicnicQuiz
+                                ? picnic.quizTitle
+                                : 'Test Your Word Knowledge',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(height: 2),
                           Text(
-                            '20 Questions • Earn Points',
+                            isPicnicQuiz
+                                ? (myTeam != null
+                                    ? 'Scoring for ${myTeam['emoji'] ?? ''} ${myTeam['name']}'
+                                    : 'Pick a team & answer 10 transcript questions')
+                                : 'Challenge yourself on recent sermons',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.72),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
+                              fontSize: 12,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'Test Your Word Knowledge',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Challenge yourself on recent sermons',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          fontSize: 12,
-                        ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryGold,
+                        borderRadius: BorderRadius.circular(20),
                       ),
-                    ],
-                  ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Play',
+                            style: TextStyle(
+                              color: Colors.black,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            color: Colors.black,
+                            size: 15,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryGold,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Play',
-                        style: TextStyle(
-                          color: Colors.black,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(width: 4),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        color: Colors.black,
-                        size: 15,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

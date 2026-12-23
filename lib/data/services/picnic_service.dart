@@ -33,7 +33,20 @@ class PicnicService extends ChangeNotifier {
   bool get isTriviaLive =>
       (_data['games_enabled'] is Map) &&
       _data['games_enabled']['trivia'] == true;
-  bool get anyGameLive => isTreasureHuntLive || isSwordDrillLive || isTriviaLive;
+  bool get isTranscriptQuizLive =>
+      (_data['games_enabled'] is Map) &&
+      _data['games_enabled']['transcript_quiz'] == true;
+  bool get anyGameLive =>
+      isTreasureHuntLive ||
+      isSwordDrillLive ||
+      isTriviaLive ||
+      isTranscriptQuizLive;
+  String get quizTitle =>
+      (_data['quiz_title']?.toString().trim().isNotEmpty ?? false)
+          ? _data['quiz_title'].toString().trim()
+          : 'Picnic Word Quiz';
+  int get quizPointsPerQuestion =>
+      (_data['quiz_points_per_question'] as num?)?.toInt() ?? 10;
   String get title =>
       (_data['title']?.toString().trim().isNotEmpty ?? false)
           ? _data['title'].toString().trim()
@@ -97,6 +110,8 @@ class PicnicService extends ChangeNotifier {
     if (raw is! List) return const [];
     return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
+
+  Future<String> getOrCreateClientId() => _ensureClientId();
 
   Future<String> _ensureClientId() async {
     if (_clientId != null && _clientId!.isNotEmpty) return _clientId!;

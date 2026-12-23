@@ -1520,7 +1520,7 @@ class _PicnicArenaPageState extends State<PicnicArenaPage>
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    '${t['members_count'] ?? 0} players • Trivia ${t['trivia_points'] ?? 0} • Treasures ${t['treasure_points'] ?? 0} • Drill ${t['drill_points'] ?? 0} • Games ${t['bonus_points'] ?? 0}',
+                    '${t['members_count'] ?? 0} players • Trivia ${t['trivia_points'] ?? 0} • Treasures ${t['treasure_points'] ?? 0} • Drill ${t['drill_points'] ?? 0} • Home Quiz ${t['transcript_quiz_points'] ?? 0} • Games ${t['bonus_points'] ?? 0}',
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.white70 : Colors.black54,
