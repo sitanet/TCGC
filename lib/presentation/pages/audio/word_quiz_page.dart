@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/constants/api_constants.dart';
@@ -39,11 +40,62 @@ class _WordQuizPageState extends State<WordQuizPage> {
   String _picnicTeamName = '';
   String _picnicTeamEmoji = '';
   int _picnicTeamPoints = 0;
+  int _durationSeconds = 0;
+  int _remainingSeconds = 0;
+  int _deadlineEpochSec = 0;
+  bool _timedOut = false;
+  Timer? _quizCountdownTimer;
 
   @override
   void initState() {
     super.initState();
     _loadQuiz();
+  }
+
+  @override
+  void dispose() {
+    _quizCountdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncQuizCountdown() {
+    _quizCountdownTimer?.cancel();
+    if (!_isPicnicQuiz || _durationSeconds <= 0 || _isCompleted || _showResults) {
+      return;
+    }
+    _deadlineEpochSec =
+        (DateTime.now().millisecondsSinceEpoch ~/ 1000) + _remainingSeconds;
+    _quizCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final left = (_deadlineEpochSec - nowSec).clamp(0, _durationSeconds);
+      if (left <= 0) {
+        _quizCountdownTimer?.cancel();
+        setState(() {
+          _remainingSeconds = 0;
+          _isCompleted = true;
+          _showResults = true;
+          _timedOut = true;
+        });
+        PicnicService().fetchStatus(silent: true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("⏰ Time's up! Your score has been saved for your team."),
+            backgroundColor: Colors.deepOrange,
+            duration: Duration(seconds: 3),
+          ),
+        );
+      } else {
+        setState(() => _remainingSeconds = left);
+      }
+    });
+  }
+
+  String _formatCountdown(int sec) {
+    final s = sec < 0 ? 0 : sec;
+    final m = s ~/ 60;
+    final r = s % 60;
+    return '${m.toString().padLeft(2, '0')}:${r.toString().padLeft(2, '0')}';
   }
 
   Future<void> _loadQuiz() async {
@@ -117,8 +169,12 @@ class _WordQuizPageState extends State<WordQuizPage> {
           _picnicTeamName = data['team_name']?.toString() ?? '';
           _picnicTeamEmoji = data['team_emoji']?.toString() ?? '';
           _picnicTeamPoints = (data['team_total_points'] as int?) ?? 0;
+          _durationSeconds = (data['duration_seconds'] as int?) ?? 0;
+          _remainingSeconds = (data['remaining_seconds'] as int?) ?? 0;
+          _timedOut = data['timed_out'] == true;
           _isLoading = false;
         });
+        _syncQuizCountdown();
       } else {
         setState(() {
           _isAuthError = res.statusCode == 401;
@@ -168,6 +224,15 @@ class _WordQuizPageState extends State<WordQuizPage> {
           _pointsEarned = (d['points_earned'] as int?) ?? _pointsEarned;
           _totalPoints = (d['total_points'] as int?) ?? _totalPoints;
           _isCompleted = d['is_completed'] == true;
+          _timedOut = d['timed_out'] == true || _timedOut;
+          if (_timedOut) {
+            _showResults = true;
+            _remainingSeconds = 0;
+          } else if (d['remaining_seconds'] is int) {
+            _remainingSeconds = d['remaining_seconds'] as int;
+            _deadlineEpochSec =
+                (DateTime.now().millisecondsSinceEpoch ~/ 1000) + _remainingSeconds;
+          }
           _isPicnicQuiz = d['is_picnic_quiz'] == true || _isPicnicQuiz;
           if (d['team_name'] != null) _picnicTeamName = d['team_name'].toString();
           if (d['team_emoji'] != null) _picnicTeamEmoji = d['team_emoji'].toString();
@@ -176,6 +241,9 @@ class _WordQuizPageState extends State<WordQuizPage> {
           }
           _isSubmitting = false;
         });
+        if (_isCompleted || _timedOut) {
+          _quizCountdownTimer?.cancel();
+        }
         if (_isPicnicQuiz) {
           picnic.fetchStatus(silent: true);
         }
@@ -558,6 +626,42 @@ class _WordQuizPageState extends State<WordQuizPage> {
                             ),
                           ),
                         ),
+                        if (_isPicnicQuiz && _durationSeconds > 0) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: (_remainingSeconds <= 15
+                                      ? Colors.redAccent
+                                      : (_remainingSeconds <= 60
+                                          ? Colors.orange
+                                          : const Color(0xFF1F6E4A)))
+                                  .withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _remainingSeconds <= 15
+                                    ? Colors.redAccent
+                                    : (_remainingSeconds <= 60
+                                        ? Colors.orange
+                                        : const Color(0xFF1F6E4A)),
+                              ),
+                            ),
+                            child: Text(
+                              '⏱ ${_formatCountdown(_remainingSeconds)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w900,
+                                color: _remainingSeconds <= 15
+                                    ? Colors.redAccent
+                                    : (_remainingSeconds <= 60
+                                        ? Colors.orange
+                                        : (isDark
+                                            ? const Color(0xFF86EFAC)
+                                            : const Color(0xFF14532D))),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     Text(
@@ -877,7 +981,9 @@ class _WordQuizPageState extends State<WordQuizPage> {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    '+$_pointsEarned pts earned  •  Total: $_totalPoints pts',
+                    _isPicnicQuiz && _picnicTeamName.isNotEmpty
+                        ? '+$_pointsEarned pts • $_picnicTeamEmoji $_picnicTeamName ($_picnicTeamPoints pts)'
+                        : '+$_pointsEarned pts earned  •  Total: $_totalPoints pts',
                     style: const TextStyle(
                       color: Colors.black,
                       fontSize: 13,
@@ -885,6 +991,24 @@ class _WordQuizPageState extends State<WordQuizPage> {
                     ),
                   ),
                 ),
+                if (_timedOut) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Text(
+                      "⏰ Time's Up — Quiz Closed",
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Text(
                   encouragement,

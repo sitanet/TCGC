@@ -2079,7 +2079,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                               Flexible(
                                 child: Text(
                                   isPicnicQuiz
-                                      ? '10 Questions • Team Score'
+                                      ? (picnic.quizDurationSeconds > 0
+                                          ? '10 Qs • ${picnic.quizDurationSeconds >= 60 ? '${(picnic.quizDurationSeconds / 60).ceil()}m' : '${picnic.quizDurationSeconds}s'} • Team Score'
+                                          : '10 Questions • Team Score')
                                       : '20 Questions • Earn Points',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

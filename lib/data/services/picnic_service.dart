@@ -47,6 +47,8 @@ class PicnicService extends ChangeNotifier {
           : 'Picnic Word Quiz';
   int get quizPointsPerQuestion =>
       (_data['quiz_points_per_question'] as num?)?.toInt() ?? 10;
+  int get quizDurationSeconds =>
+      (_data['quiz_duration_seconds'] as num?)?.toInt() ?? 300;
   String get title =>
       (_data['title']?.toString().trim().isNotEmpty ?? false)
           ? _data['title'].toString().trim()
